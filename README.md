@@ -86,3 +86,23 @@ gelöscht werden. Die Regeln gelten auch für Administratoren.
 3. Einen stabilen GitHub-Release mit der Manifestversion als Tag
    auf dem geprüften Commit veröffentlichen. Der Marketplace verwendet das
    getaggte Quellarchiv. Keine separaten Builds erforderlich.
+
+### Protokolle und Diagnose
+
+Unter **Einstellungen → Geräte & Dienste → Berlin Transit** die
+Debug-Protokollierung aktivieren, den nächsten Abruf abwarten und
+die Protokollierung zum Download wieder deaktivieren.
+
+- **Debug** zeigt Anbieter, HTTP-Status (ohne Antwort `None`),
+  Dauer inklusive Lesen und JSON-Decodierung, Fehlerklasse,
+  verbleibende lokale Anfragen pro gleitender Minute und Sperrzeit.
+  `skipped` bedeutet, dass keine Anfrage gesendet wurde.
+- **Warnung** beim Wechsel auf BVG oder Ausfall einzelner Tafeln.
+  **Info** bei Rückkehr zu VBB. Route 1 ist das erste konfigurierte
+  Ziel. Den Gesamtausfall und die Erholung meldet der HA-Koordinator.
+- **Diagnosedaten herunterladen** im Menü des Eintrags exportiert
+  den letzten erfolgreichen Stand mit Quellen sowie die letzte
+  HTTP-Anfrage je Anbieter. Anfragen und Limits gelten gemeinsam für
+  alle Einträge und die Stationssuche. Die Integration exportiert keine
+  Stationsnamen, Suchparameter oder Antwortinhalte. Der Export löst
+  keine Netzwerkanfragen aus.

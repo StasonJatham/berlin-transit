@@ -21,6 +21,7 @@ from homeassistant.loader import async_get_integration
 from .client import client_for
 from .transit import Board, Station, board
 
+_LOG = logging.getLogger(__name__)
 DOMAIN = "berlin_transit"
 
 
@@ -69,6 +70,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Entry) -> bool:
 
     interval = max(60, min(900, int(cfg.get("interval", 90))))
 
+    sources: dict[int, str] = {}
+
     async def refresh() -> Snapshot:
         boards = await asyncio.gather(
             *(
@@ -76,7 +79,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: Entry) -> bool:
                 for d in [None, *cfg["stops"]]
             )
         )
-        if all(b["source"] == "offline" for b in boards):
+        offline = all(b["source"] == "offline" for b in boards)
+        for index, item in enumerate(boards):
+            source = item["source"]
+            previous = sources.get(index, "VBB")
+            if previous != source and not offline:
+                log = _LOG.info if source == "VBB" else _LOG.warning
+                log(
+                    "%s source changed from %s to %s",
+                    f"Route {index}" if index else "Departures",
+                    previous,
+                    source,
+                )
+            sources[index] = source
+        if offline:
             msg = "VBB and BVG unavailable"
             raise UpdateFailed(msg)
         return {
@@ -88,7 +104,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Entry) -> bool:
 
     entry.runtime_data = DataUpdateCoordinator(
         hass,
-        logging.getLogger(__name__),
+        _LOG,
         name=DOMAIN,
         config_entry=entry,
         update_method=refresh,

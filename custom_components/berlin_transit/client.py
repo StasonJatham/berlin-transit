@@ -48,12 +48,21 @@ class Budget:
     until: float = 0
     delay: int = 0
 
+    last_status: int | None = None
+    last_ms: float | None = None
+    last_error: str | None = None
+
+    def remaining(self) -> int:
+        """Count local slots without reserving one."""
+        cutoff = monotonic() - 60
+        while self.starts and self.starts[0] <= cutoff:
+            self.starts.popleft()
+        return self.limit - len(self.starts)
+
     def reserve(self) -> None:
         """Consume a sliding-window slot or fail fast to the other provider."""
         now = monotonic()
-        while self.starts and self.starts[0] <= now - 60:
-            self.starts.popleft()
-        if now < self.until or len(self.starts) >= self.limit:
+        if now < self.until or not self.remaining():
             msg = "Provider cooling down"
             raise ClientError(msg)
         self.starts.append(now)
@@ -63,7 +72,6 @@ class Budget:
         self.delay = min(1800, max(120, self.delay * 2))
         pause = max(self.delay, retry_seconds(header))
         self.until = monotonic() + pause
-        _LOG.warning("Transit provider on cooldown for %.0f s", pause)
 
     async def read(self, response: ClientResponse) -> object:
         """Handle throttling before decoding size-bounded JSON."""
@@ -96,7 +104,20 @@ class Client:
         """Only contact configured providers. Never follow a redirect."""
         budget = self.budgets[base]
         async with budget.lock:
-            budget.reserve()
+            provider = "VBB" if base == VBB else "BVG"
+            try:
+                budget.reserve()
+            except ClientError:
+                _LOG.debug(
+                    "%s skipped, remaining=%d/%d, cooldown=%.1f s",
+                    provider,
+                    budget.remaining(),
+                    budget.limit,
+                    max(0, budget.until - monotonic()),
+                )
+                raise
+            status = None
+            error = None
             started = monotonic()
             try:
                 async with asyncio.timeout(9):
@@ -106,19 +127,36 @@ class Client:
                         allow_redirects=False,
                         headers={"Accept": "application/json", "Referer": BVG},
                     ) as response:
-                        try:
-                            result = await budget.read(response)
-                        finally:
-                            _LOG.debug(
-                                "%s HTTP %d in %.0f ms",
-                                "VBB" if base == VBB else "BVG",
-                                response.status,
-                                (monotonic() - started) * 1000,
-                            )
-            except (TimeoutError, ClientConnectionError):
-                if budget.until <= monotonic():
+                        status = response.status
+                        result = await budget.read(response)
+            except (
+                asyncio.CancelledError,
+                TimeoutError,
+                ClientError,
+                ValueError,
+            ) as exc:
+                error = type(exc).__name__
+                if (
+                    isinstance(exc, (TimeoutError, ClientConnectionError))
+                    and budget.until <= monotonic()
+                ):
                     budget.backoff()
                 raise
+            finally:
+                budget.last_status = status
+                budget.last_ms = round((monotonic() - started) * 1000, 1)
+                budget.last_error = error
+                _LOG.debug(
+                    "%s HTTP %s in %.1f ms, error=%s, remaining=%d/%d, "
+                    "cooldown=%.1f s",
+                    provider,
+                    status,
+                    budget.last_ms,
+                    error,
+                    budget.remaining(),
+                    budget.limit,
+                    max(0, budget.until - monotonic()),
+                )
             budget.delay = 0
             return result
 

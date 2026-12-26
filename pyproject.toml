@@ -9,7 +9,7 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "possibly-undefined", "redundant-expr", "truthy-bool", "unused-awaitable"]
 
 [[tool.mypy.overrides]]
-module = ["custom_components.berlin_transit", "custom_components.berlin_transit.transit", "custom_components.berlin_transit.client", "custom_components.berlin_transit.sensor"]
+module = ["custom_components.berlin_transit.diagnostics", "custom_components.berlin_transit", "custom_components.berlin_transit.transit", "custom_components.berlin_transit.client", "custom_components.berlin_transit.sensor"]
 disallow_any_expr = true
 
 [tool.ruff]

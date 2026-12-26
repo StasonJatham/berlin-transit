@@ -2,14 +2,17 @@
 """Offline regression checks for normalization and shared quotas."""
 
 import asyncio
+import json
+import logging
 from collections.abc import AsyncIterator
 from http import HTTPStatus
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import probatio
 import pytest
 from aiohttp import ClientError, ClientSession
 
+from custom_components.berlin_transit import async_setup_entry
 from custom_components.berlin_transit.client import (
     BVG,
     MAX_BYTES,
@@ -21,6 +24,9 @@ from custom_components.berlin_transit.client import (
 from custom_components.berlin_transit.config_flow import (
     BerlinTransitFlow,
     resolve,
+)
+from custom_components.berlin_transit.diagnostics import (
+    async_get_config_entry_diagnostics,
 )
 from custom_components.berlin_transit.transit import (
     Station,
@@ -216,3 +222,68 @@ async def test_filter_before_normalization() -> None:
     assert not backup(
         [{"elements": [{"service": {"name": "61"}}]}], None, ["S3"]
     )
+
+
+@pytest.mark.asyncio
+async def test_diagnostics(caplog: pytest.LogCaptureFixture) -> None:
+    """Track failed and skipped calls without exposing locations."""
+    caplog.set_level(logging.DEBUG)
+    session = MagicMock(spec=ClientSession)
+    client = Client(session)
+    session.get.side_effect = TimeoutError("secret")
+    with pytest.raises(TimeoutError):
+        await client.fetch(VBB, "secret")
+    with pytest.raises(ClientError):
+        await client.fetch(VBB, "secret")
+    session.get.side_effect = None
+    response = session.get.return_value.__aenter__.return_value
+    response.status = HTTPStatus.TOO_MANY_REQUESTS
+    response.headers = {}
+    with pytest.raises(ClientError):
+        await client.fetch(BVG, "secret")
+    entry = MagicMock()
+    entry.runtime_data.last_update_success = False
+    entry.runtime_data.data = {
+        "updated": "now",
+        "interval": 90,
+        "departures": {"name": "secret", "source": "VBB"},
+        "routes": [],
+    }
+    with patch(
+        "custom_components.berlin_transit.diagnostics.client_for",
+        return_value=client,
+    ):
+        result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    assert "secret" not in str(result) + caplog.text
+    assert "VBB skipped" in caplog.text
+    assert "BVG HTTP 429" in caplog.text
+    assert "remaining=9/10" in caplog.text
+    shared = json.loads(json.dumps(result))["shared_providers"]
+    assert shared["VBB"]["last_error"] == "TimeoutError"
+    assert shared["BVG"]["last_http_status"] == HTTPStatus.TOO_MANY_REQUESTS
+    assert session.get.call_count == len(client.budgets)
+
+
+@pytest.mark.asyncio
+async def test_transitions(caplog: pytest.LogCaptureFixture) -> None:
+    """Repeated fallback and recovery should log only transitions."""
+    caplog.set_level(logging.INFO)
+    hass, entry = MagicMock(), MagicMock()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry.data = {"origin": {}, "stops": [], "filter": []}
+    with (
+        patch("custom_components.berlin_transit.client_for"),
+        patch(
+            "custom_components.berlin_transit.DataUpdateCoordinator"
+        ) as ctor,
+        patch("custom_components.berlin_transit.board") as fetch,
+    ):
+        ctor.return_value.async_config_entry_first_refresh = AsyncMock()
+        await async_setup_entry(hass, entry)
+        for source in ("VBB", "BVG", "BVG", "VBB", "VBB"):
+            fetch.return_value = {"source": source}
+            await ctor.call_args.kwargs["update_method"]()
+    assert caplog.messages == [
+        "Departures source changed from VBB to BVG",
+        "Departures source changed from BVG to VBB",
+    ]
