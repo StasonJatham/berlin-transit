@@ -1,138 +1,236 @@
-"""Normalize VBB and BVG responses. Only station data leaves Home Assistant."""
+# Copyright 2026 StasonJatham
+"""Normalize external JSON before passing it to the frontend."""
 
-import asyncio
 import logging
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from html import unescape
+from typing import NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
 
-VBB = "https://v6.vbb.transport.rest/"
-BVG = "https://www.bvg.de/"
+from .client import BVG, VBB, Client
+
+MAX_TEXT = 8192
 TZ = ZoneInfo("Europe/Berlin")
 ERRORS = (
     ClientError,
     TimeoutError,
     ValueError,
-    KeyError,
     TypeError,
-    AttributeError,
-    IndexError,
+    KeyError,
+    OverflowError,
+    RecursionError,
 )
 _LOG = logging.getLogger(__name__)
 
-
-async def fetch(session, url, **params):
-    async with asyncio.timeout(9):
-        async with session.get(
-            url, params=params, headers={"Accept": "application/json", "Referer": BVG}
-        ) as response:
-            response.raise_for_status()
-            return await response.json(content_type=None)
+type Record = Mapping[str, object]
 
 
-async def station(session, query):
+class Station(TypedDict):
+    """Resolved VBB station."""
+
+    id: str
+    name: str
+
+
+class Row(TypedDict):
+    """One departure or itinerary."""
+
+    line: str
+    when: str
+    planned: str | None
+    delay: int | None
+    cancelled: bool
+    platform: str | None
+    alerts: list[str]
+    direction: NotRequired[str | None]
+    destination: NotRequired[str]
+    via: NotRequired[str]
+    arrival: NotRequired[str | None]
+
+
+class Board(TypedDict):
+    """Limited rows and provider information for one query."""
+
+    source: str
+    name: str
+    rows: list[Row]
+    alerts: list[str]
+
+
+def obj(value: object) -> Record:
+    """Reject malformed objects. JSON object keys are always strings."""
+    if not isinstance(value, dict):
+        raise TypeError
+    return cast("Record", value)
+
+
+def items(value: object) -> list[Record]:
+    """Reject malformed lists."""
+    if not isinstance(value, list):
+        raise TypeError
+    return [obj(x) for x in value]
+
+
+def text(value: object) -> str:
+    """Require bounded, nonempty provider text."""
+    if not isinstance(value, str) or not value or len(value) > MAX_TEXT:
+        raise ValueError
+    return value
+
+
+def optional(value: object) -> str | None:
+    """Allow missing values but reject non-text."""
+    return text(value) if value else None
+
+
+def number(value: object) -> int | None:
+    """Keep unknown delay distinct from zero."""
+    return value if type(value) is int else None
+
+
+async def station(client: Client, query: str) -> Station:
+    """Resolve a station by ID or by name."""
     query = query.strip()
     if re.fullmatch(r"9[0-9]{8}", query):
-        r = await fetch(session, VBB + "stops/" + query)
-        return {"id": query, "name": r["name"]}
+        result = obj(await client.fetch(VBB, "stops/" + query))
+        return {"id": query, "name": text(result["name"])}
     try:
-        items = await fetch(
-            session,
-            VBB + "locations",
+        raw = await client.fetch(
+            VBB,
+            "locations",
             query=query,
             results=5,
             addresses="false",
             poi="false",
         )
         choices = [
-            (s["id"], s["name"]) for s in items if s.get("type") in ("station", "stop")
+            (text(s["id"]), text(s["name"]))
+            for s in items(raw)
+            if s.get("type") in ("station", "stop")
         ]
     except ERRORS:
-        items = await fetch(
-            session, BVG + "api/search/v1/locations/byName/de", input=query
+        raw = await client.fetch(
+            BVG, "api/search/v1/locations/byName/de", input=query
         )
         choices = [
-            (m[1], s["name"])
-            for s in items
-            if s.get("type") == "HST" and (m := re.search(r"@L=(9\d{8})@", s["id"]))
+            (m[1], text(s["name"]))
+            for s in items(raw)
+            if s.get("type") == "HST"
+            and (m := re.search(r"@L=(9[0-9]{8})@", text(s["id"])))
         ]
     if not choices:
         raise LookupError(query)
     sid, name = next(
         (p for p in choices if p[1].casefold() == query.casefold()), choices[0]
     )
-    if not re.fullmatch(r"\d+", sid):
-        raise ValueError("Invalid stop")
+    if not re.fullmatch(r"[0-9]{1,16}", sid):
+        raise ValueError
     return {"id": sid, "name": name}
 
 
-def messages(items):
+def messages(records: Iterable[Record]) -> list[str]:
+    """Extract safety and service notices as text."""
     result = []
-    for item in items:
-        for m in item.get("remarks") or []:
-            if m.get("type") in ("warning", "status", "disruption") or re.search(
-                r"baustelle|bauarbeiten|ersatzverkehr|ausfall|entfällt|sperrung",
-                str(m.get("text")),
-                re.I,
+    for record in records:
+        for remark in items(record.get("remarks") or []):
+            body = optional(remark.get("text")) or ""
+            if remark.get("type") in (
+                "warning",
+                "status",
+                "disruption",
+            ) or re.search(
+                r"baustelle|bauarbeiten|ersatzverkehr|"
+                r"ausfall|entfällt|sperrung",
+                body,
+                re.IGNORECASE,
             ):
-                text = " ".join(
-                    dict.fromkeys(filter(None, [m.get("summary"), m.get("text")]))
+                summary = optional(remark.get("summary"))
+                content = (
+                    f"{summary} {body}"
+                    if summary and summary != body
+                    else body
                 )
-                text = " ".join(unescape(re.sub("<[^>]+>", " ", text)).split())
-                if text:
-                    result.append(text[:400])
-    return list(dict.fromkeys(result))
+                clean = " ".join(
+                    unescape(re.sub("<[^<>]*>", " ", content)).split()
+                )
+                if clean:
+                    result.append(clean[:400])
+    return list(dict.fromkeys(result, True))[:4]
 
 
-def primary(raw, dest):
+def primary(raw: object, dest: Station | None) -> list[Row]:
+    """Normalize transport.rest departures or multi-leg journeys."""
+    data = obj(raw)
     if not dest:
         return [
-            {
-                "line": d["line"]["name"],
-                "direction": d.get("direction"),
-                "when": d.get("when") or d["plannedWhen"],
-                "planned": d.get("plannedWhen"),
-                "delay": d.get("delay"),
-                "platform": d.get("platform") or d.get("plannedPlatform"),
-                "cancelled": bool(d.get("cancelled")),
-                "alerts": messages([d]),
-            }
-            for d in raw["departures"]
+            Row(
+                line=text(obj(d["line"])["name"]),
+                direction=optional(d.get("direction")),
+                when=text(d.get("when") or d["plannedWhen"]),
+                planned=optional(d.get("plannedWhen")),
+                delay=number(d.get("delay")),
+                platform=optional(
+                    d.get("platform") or d.get("plannedPlatform")
+                ),
+                cancelled=bool(d.get("cancelled")),
+                alerts=messages([d]),
+            )
+            for d in items(data["departures"])
             if d.get("line")
         ]
     rows = []
-    for j in raw["journeys"]:
-        legs = j["legs"]
-        rides = [l for l in legs if l.get("line")]
+    for journey in items(data["journeys"]):
+        legs = items(journey["legs"])
+        rides = [leg for leg in legs if leg.get("line")]
         if not rides:
             continue
-        a, b = rides[0], legs[-1]
+        first, last = rides[0], legs[-1]
         rows.append(
-            {
-                "destination": dest["name"],
-                "line": " → ".join(l["line"]["name"] for l in rides),
-                "via": " · ".join(l["destination"]["name"] for l in rides[:-1]),
-                "when": a.get("departure") or a["plannedDeparture"],
-                "planned": a.get("plannedDeparture"),
-                "arrival": b.get("arrival") or b.get("plannedArrival"),
-                "delay": a.get("departureDelay"),
-                "platform": a.get("departurePlatform")
-                or a.get("plannedDeparturePlatform"),
-                "cancelled": any(l.get("cancelled") for l in [j, *legs]),
-                "alerts": messages([j, *legs]),
-            }
+            Row(
+                destination=dest["name"],
+                line=" → ".join(
+                    text(obj(leg["line"])["name"]) for leg in rides
+                ),
+                via=" · ".join(
+                    text(obj(leg["destination"])["name"]) for leg in rides[:-1]
+                ),
+                when=text(first.get("departure") or first["plannedDeparture"]),
+                planned=optional(first.get("plannedDeparture")),
+                arrival=optional(
+                    last.get("arrival") or last.get("plannedArrival")
+                ),
+                delay=number(first.get("departureDelay")),
+                platform=optional(
+                    first.get("departurePlatform")
+                    or first.get("plannedDeparturePlatform")
+                ),
+                cancelled=any(
+                    leg.get("cancelled") for leg in [journey, *legs]
+                ),
+                alerts=messages([journey, *legs]),
+            )
         )
     return rows
 
 
-def bvg_time(t):
-    dt = datetime.fromisoformat(t["date"] + "T" + t["time"]).replace(tzinfo=TZ)
-    m = re.fullmatch(r"(-?)PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", t.get("delay") or "")
+def bvg_time(t: Record) -> tuple[str, str, int | None]:
+    """Convert Berlin local time plus signed ISO delay."""
+    dt = datetime.fromisoformat(
+        text(t["date"]) + "T" + text(t["time"])
+    ).replace(tzinfo=TZ)
+    m = re.fullmatch(
+        r"(-?)PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?",
+        optional(t.get("delay")) or "",
+    )
     sec = (
-        sum(int(n or 0) * k for n, k in zip(m.groups()[1:], (3600, 60)))
+        sum(
+            int(n or 0) * k
+            for n, k in zip(m.groups()[1:], (3600, 60, 1), strict=True)
+        )
         * (-1 if m[1] else 1)
         if m
         else None
@@ -140,95 +238,140 @@ def bvg_time(t):
     return (dt + timedelta(seconds=sec or 0)).isoformat(), dt.isoformat(), sec
 
 
-def backup(raw, dest):
+def backup(raw: object, dest: Station | None) -> list[Row]:
+    """Normalize the BVG fallback."""
     rows = []
-    for x in (
-        raw["connections"] if dest else [e for day in raw for e in day["elements"]]
-    ):
-        s = x["summary"] if dest else x
-        t = s["departure"]
-        when, planned, delay = bvg_time(t)
-        row = {
-            "when": when,
-            "planned": planned,
-            "delay": delay,
-            "cancelled": any(
+    entries = (
+        items(obj(raw)["connections"])
+        if dest
+        else [e for day in items(raw) for e in items(day["elements"])]
+    )
+    for entry in entries:
+        summary = obj(entry["summary"]) if dest else entry
+        departure = obj(summary["departure"])
+        when, planned, delay = bvg_time(departure)
+        legs = items(entry.get("legs", []))
+        row = Row(
+            line="",
+            platform=None,
+            when=when,
+            planned=planned,
+            delay=delay,
+            cancelled=any(
                 y.get("cancelled") or y.get("isCancelled")
-                for y in (x, s, t, *x.get("legs", []))
+                for y in (entry, summary, departure, *legs)
             ),
-            "alerts": ["BVG meldet Einschränkungen"] if s.get("hasWarnings") else [],
-        }
+            alerts=["BVG meldet Einschränkungen"]
+            if summary.get("hasWarnings")
+            else [],
+        )
         if dest:
-            rides = [l for l in x["legs"] if l.get("service", {}).get("name")]
+            rides = [
+                leg for leg in legs if obj(leg.get("service", {})).get("name")
+            ]
             if not rides:
                 continue
             row.update(
-                destination=dest["name"],
-                line=" → ".join(l["service"]["name"] for l in rides),
-                via=" · ".join(l["arrivalStop"]["name"] for l in rides[:-1]),
-                arrival=bvg_time(s["arrival"])[0],
-                platform=rides[0]["departureStop"].get("track"),
+                {
+                    "destination": dest["name"],
+                    "line": " → ".join(
+                        text(obj(leg["service"])["name"]) for leg in rides
+                    ),
+                    "via": " · ".join(
+                        text(obj(leg["arrivalStop"])["name"])
+                        for leg in rides[:-1]
+                    ),
+                    "arrival": bvg_time(obj(summary["arrival"]))[0],
+                    "platform": optional(
+                        obj(rides[0]["departureStop"]).get("track")
+                    ),
+                }
             )
         else:
+            service = obj(entry["service"])
             row.update(
-                line=x["service"]["name"],
-                direction=x["service"].get("direction"),
-                platform=x.get("track") or t.get("track"),
+                {
+                    "line": text(service["name"]),
+                    "direction": optional(service.get("direction")),
+                    "platform": optional(
+                        entry.get("track") or departure.get("track")
+                    ),
+                }
             )
         rows.append(row)
     return rows
 
 
-async def board(session, home, dest=None, lines=()):
+async def board(
+    client: Client,
+    home: Station,
+    dest: Station | None = None,
+    lines: Sequence[str] = (),
+) -> Board:
+    """Try primary then fallback, preserving explicit offline state."""
     for source in ("VBB", "BVG"):
         try:
             if source == "VBB":
-                path, params = (
-                    ("journeys", {"from": home["id"], "to": dest["id"], "results": 3})
-                    if dest
-                    else (
-                        "stops/" + home["id"] + "/departures",
-                        {"duration": 60, "results": 100},
-                    )
-                )
-                rows = primary(
-                    await fetch(session, VBB + path, remarks="true", **params), dest
-                )
-            else:
-                path, params = (
-                    (
-                        "connections",
-                        {
-                            "language": "de",
-                            "SID": home["id"],
-                            "ZID": dest["id"],
-                            "timeSel": "depart",
-                            "products": 127,
+                raw = (
+                    await client.fetch(
+                        VBB,
+                        "journeys",
+                        **{
+                            "from": home["id"],
+                            "to": dest["id"],
+                            "results": "3",
+                            "remarks": "true",
                         },
                     )
                     if dest
-                    else (
-                        "departureBoard",
-                        {"lang": "de", "locationName": home["name"], "maxJourneys": 60},
+                    else await client.fetch(
+                        VBB,
+                        "stops/" + home["id"] + "/departures",
+                        duration=60,
+                        results=100,
+                        remarks="true",
                     )
                 )
-                rows = backup(
-                    await fetch(
-                        session, BVG + "connection-search/v1/" + path, **params
-                    ),
-                    dest,
+                rows = primary(raw, dest)
+            else:
+                root = "connection-search/v1/"
+                raw = (
+                    await client.fetch(
+                        BVG,
+                        root + "connections",
+                        language="de",
+                        SID=home["id"],
+                        ZID=dest["id"],
+                        timeSel="depart",
+                        products=127,
+                    )
+                    if dest
+                    else await client.fetch(
+                        BVG,
+                        root + "departureBoard",
+                        lang="de",
+                        locationName=home["name"],
+                        maxJourneys=60,
+                    )
                 )
+                rows = backup(raw, dest)
             selected = [
-                r for r in rows if dest or not lines or r["line"].upper() in lines
+                r
+                for r in rows
+                if dest or not lines or r["line"].upper() in lines
             ]
-            selected.sort(key=lambda r: datetime.fromisoformat(r["when"]).timestamp())
+            selected.sort(
+                key=lambda r: datetime.fromisoformat(r["when"]).timestamp()
+            )
             return {
                 "name": (dest or home)["name"],
                 "source": source,
                 "rows": selected[: 3 if dest else 10],
-                "alerts": list(dict.fromkeys(m for r in selected for m in r["alerts"]))[
-                    :6
-                ],
+                "alerts": list(
+                    dict.fromkeys(
+                        (m for r in selected for m in r["alerts"]), True
+                    )
+                )[:6],
             }
         except ERRORS as exc:
             _LOG.debug("%s request failed (%s)", source, type(exc).__name__)

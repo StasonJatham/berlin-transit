@@ -7,7 +7,8 @@
         "data": {
           "home": "Home station",
           "destinations": "Destinations (up to four)",
-          "lines": "Lines (optional)"
+          "lines": "Lines (optional)",
+          "interval": "Interval in seconds (60–900)"
         }
       },
       "reconfigure": {
@@ -16,7 +17,8 @@
         "data": {
           "home": "Home station",
           "destinations": "Destinations (up to four)",
-          "lines": "Lines (optional)"
+          "lines": "Lines (optional)",
+          "interval": "Interval in seconds (60–900)"
         }
       }
     },

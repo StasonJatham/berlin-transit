@@ -1,42 +1,84 @@
+# Copyright 2026 StasonJatham
 """Berlin Transit integration."""
 
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
-from .transit import board
+from .client import client_for
+from .transit import Board, Station, board
 
 DOMAIN = "berlin_transit"
 
 
-async def async_setup(hass, config):
+class Settings(TypedDict):
+    """Persisted configuration, including pre-interval entries."""
+
+    origin: Station
+    stops: list[Station]
+    filter: list[str]
+    interval: NotRequired[int]
+
+
+class Snapshot(TypedDict):
+    """Data shared by all three cards."""
+
+    updated: str
+    departures: Board
+    routes: list[Board]
+    interval: int
+
+
+type Entry = ConfigEntry[DataUpdateCoordinator[Snapshot]]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register static resources once."""
+    del config
     await hass.http.async_register_static_paths(
-        [StaticPathConfig("/berlin_transit", str(Path(__file__).parent / "www"), False)]
+        [
+            StaticPathConfig(
+                "/berlin_transit",
+                str(Path(__file__).parent / "www"),
+                cache_headers=False,
+            )
+        ]
     )
-    add_extra_js_url(hass, "/berlin_transit/cards.js?v=1.0.1")
+    add_extra_js_url(hass, "/berlin_transit/cards.js?v=1.1.0")
     return True
 
 
-async def async_setup_entry(hass, entry):
-    session = async_get_clientsession(hass)
-    cfg = entry.data
+async def async_setup_entry(hass: HomeAssistant, entry: Entry) -> bool:
+    """Start one coordinator for this entry."""
+    client = client_for(hass)
+    cfg = cast("Settings", entry.data)
 
-    async def refresh():
+    interval = max(60, min(900, int(cfg.get("interval", 90))))
+
+    async def refresh() -> Snapshot:
         boards = await asyncio.gather(
             *(
-                board(session, cfg["origin"], d, cfg["filter"])
+                board(client, cfg["origin"], d, cfg["filter"])
                 for d in [None, *cfg["stops"]]
             )
         )
         if all(b["source"] == "offline" for b in boards):
-            raise UpdateFailed("VBB and BVG unavailable")
+            msg = "VBB and BVG unavailable"
+            raise UpdateFailed(msg)
         return {
+            "interval": interval,
             "updated": datetime.now(UTC).isoformat(),
             "departures": boards[0],
             "routes": boards[1:],
@@ -48,12 +90,13 @@ async def async_setup_entry(hass, entry):
         name=DOMAIN,
         config_entry=entry,
         update_method=refresh,
-        update_interval=timedelta(seconds=90),
+        update_interval=timedelta(seconds=interval),
     )
     await entry.runtime_data.async_config_entry_first_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
     return True
 
 
-async def async_unload_entry(hass, entry):
+async def async_unload_entry(hass: HomeAssistant, entry: Entry) -> bool:
+    """Detach listeners and stop polling."""
     return await hass.config_entries.async_unload_platforms(entry, ["sensor"])

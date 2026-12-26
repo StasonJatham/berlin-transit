@@ -1,0 +1,27 @@
+[tool.mypy]
+python_version = "3.14"
+strict = true
+disallow_any_decorated = true
+explicit_package_bases = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "possibly-undefined", "redundant-expr", "truthy-bool", "unused-awaitable"]
+
+[[tool.mypy.overrides]]
+module = ["custom_components.berlin_transit", "custom_components.berlin_transit.transit", "custom_components.berlin_transit.client", "custom_components.berlin_transit.sensor"]
+disallow_any_expr = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 79
+[tool.ruff.lint]
+select = ["ALL"]
+# Formatter conflicts and mutually exclusive docstring conventions.
+ignore = ["COM812", "ISC001", "D203", "D213"]
+[tool.ruff.lint.per-file-ignores]
+"test_*.py" = ["S101"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error::RuntimeWarning", "error::ResourceWarning"]

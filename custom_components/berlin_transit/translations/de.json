@@ -7,7 +7,8 @@
         "data": {
           "home": "Heimatbahnhof",
           "destinations": "Ziele (bis zu vier)",
-          "lines": "Linien (optional)"
+          "lines": "Linien (optional)",
+          "interval": "Intervall in Sekunden (60–900)"
         }
       },
       "reconfigure": {
@@ -16,7 +17,8 @@
         "data": {
           "home": "Heimatbahnhof",
           "destinations": "Ziele (bis zu vier)",
-          "lines": "Linien (optional)"
+          "lines": "Linien (optional)",
+          "interval": "Intervall in Sekunden (60–900)"
         }
       }
     },

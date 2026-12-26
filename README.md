@@ -18,11 +18,19 @@ Weitere Kartentypen sind `custom:berlin-routes` und `custom:berlin-alerts`. Den 
 
 ## Daten und Grenzen
 
-Alle 90 Sekunden fragt Home Assistant den [VBB-Dienst von transport.rest](https://v6.vbb.transport.rest/) ab. Bei Fehlern wechselt jede betroffene Abfrage einzeln zur [BVG](https://www.bvg.de/). Die öffentlichen Dienste erhalten Stationsnamen bzw. IDs und die IP-Adresse. Beide Schnittstellen sind inoffiziell und können ausfallen oder sich ändern. Keine Verbindung zu BVG oder VBB als Herausgeber.
+Standardmäßig alle 90 Sekunden fragt Home Assistant den [VBB-Dienst von transport.rest](https://v6.vbb.transport.rest/) ab. Bei Fehlern wechselt jede betroffene Abfrage einzeln zur [BVG](https://www.bvg.de/). Die öffentlichen Dienste erhalten Stationsnamen bzw. IDs und die IP-Adresse. Beide Schnittstellen sind inoffiziell und können ausfallen oder sich ändern. Keine Verbindung zu BVG oder VBB als Herausgeber.
 
 Die Tafel filtert nach Linie in beiden Richtungen. Verbindungen bleiben ungefiltert, damit Alternativen sichtbar sind. Angegeben sind Abfahrt, ggf. Verspätung in Minuten, Gleis, Umstieg und Ankunft in Berliner Zeit. „Plan“ bedeutet keine Echtzeitangabe. Der Sensor zeigt die nächste nicht ausgefallene Abfahrt als ISO-Zeit, die Attribute enthalten die Ergebnisse. Bei Ausfall beider Quellen wird kein alter Fahrplan als aktuell angezeigt.
 
 Meldungen umfassen nur Hinweise zu abgefragten Fahrten, inklusive übermittelter Bauarbeiten und Ausfälle. Aus dem Fahrplan entfernte Züge können fehlen. Die BVG-Ersatzquelle liefert weniger Details. Für längerfristige Planung die [Bauinformationen der S-Bahn](https://sbahn.berlin/fahren/bauen-stoerung/) prüfen.
+
+## Abfrageintervall und Schutz vor Überlastung
+
+Unter **Einstellungen → Geräte & Dienste → Berlin Transit → Neu konfigurieren** sind 60 bis 900 Sekunden möglich. Bestehende Einträge bleiben bei 90 Sekunden. Pro Runde fällt eine Abfrage für die Tafel plus eine pro Ziel an. Bei zwei Zielen sind das im Mittel zwei Anfragen pro Minute.
+
+[VBB transport.rest](https://v6.vbb.transport.rest/) nennt 100 Anfragen pro Minute. Pro Home-Assistant-Instanz gelten hier konservativ 30 Anfragen pro rollender Minute an transport.rest und zehn an die BVG. Für die BVG ist dies ein selbst gewähltes Budget. Stationssuche, manuelles Aktualisieren und alle Einträge teilen sich die Budgets. Andere Anwendungen auf derselben IP sind nicht erfasst.
+
+Bei HTTP 429, 503 oder Verbindungsfehlern pausiert der betroffene Dienst für 2, 4, 8, 16 und schließlich 30 Minuten. Eine längere Retry-After-Vorgabe hat Vorrang. Die nächste reguläre Abfrage nach der Pause probiert es erneut. Erfolg setzt den Backoff zurück. Die Sperrzeiten sind flüchtig. Bei erschöpftem Budget greift die andere Quelle oder die Anzeige meldet fehlende Daten.
 
 ## Aktualisierungen
 
@@ -47,4 +55,15 @@ actions:
 mode: single
 ```
 
-Für ein Release die Version im Manifest und in der Karten-URL gemeinsam erhöhen, `uv run --with aiohttp python test_transit.py` und `node --check custom_components/berlin_transit/www/cards.js` ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
+Für ein Release die Version im Manifest und in der Karten-URL gemeinsam erhöhen, die folgenden Prüfungen ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
+
+```sh
+# Python 3.14 in einer separaten Testumgebung
+pip install -r requirements-dev.txt
+ruff format --check .
+ruff check .
+mypy --strict .
+pycodestyle --ignore='' .
+python -m pytest
+node --check custom_components/berlin_transit/www/cards.js
+```
