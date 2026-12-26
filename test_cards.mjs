@@ -3,7 +3,7 @@ import test from "node:test";
 
 // Count DOM writes without a browser dependency or timing thresholds.
 const types = new Map();
-globalThis.window = { customCards: [] };
+globalThis.window = Object.assign(new EventTarget(), { customCards: [] });
 globalThis.customElements = {
   get: name => types.get(name),
   define: (name, ctor) => types.set(name, ctor),
@@ -13,12 +13,17 @@ globalThis.HTMLElement = class {
   writes = 0;
   attachShadow() {
     const host = this;
-    const section = { set innerHTML(value) { host.writes++; host.html = value; } };
+    const section = { querySelectorAll: () => [], set innerHTML(value) { host.writes++; host.html = value; } };
     const footer = { children: [{}, {}] };
     return { querySelector: name => ({ section, footer })[name] };
   }
 };
-await import("./custom_components/berlin_transit/www/cards.js");
+const {release} = await import("./custom_components/berlin_transit/www/cards.js");
+test("dashboard release matches the integration", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const file = new URL("./custom_components/berlin_transit/manifest.json",import.meta.url);
+  assert.equal(release,JSON.parse(await readFile(file,"utf8")).version);
+});
 
 for (const [name, Card] of types) {
   test(name + " only rewrites changed content", () => {
@@ -68,4 +73,33 @@ test("late configuration and changing sensors render without another state event
   } finally {
     card.disconnectedCallback();
   }
+});
+
+test("route buffers use actual times, not just planned intervals", () => {
+  const Card = types.get("berlin-routes");
+  const card = new Card();
+  card.setConfig({entity:"route"});
+  const t = mins => new Date(Date.UTC(2026,1,1,23,58+mins)).toISOString();
+  const first = {line:"S3",arrival:t(0),end_track:"5",stops:[{name:"<svg>",time:t(-2)}]};
+  const walk = {planned_departure:t(0),planned_arrival:t(2)};
+  const second = {line:"S42",departure:t(3),start_track:"12",alerts:["Ersatzverkehr"]};
+  function show(legs) {
+    const route = {line:"S3 → S42",when:t(-10),arrival:t(12),legs};
+    const board = {source:"VBB",rows:[route],name:"Test"};
+    card.hass={states:{route:{attributes:{updated:new Date().toISOString(),departures:board,routes:[board]}}}};
+  }
+  try {
+    show([first,walk,second]);
+    assert.match(card.html,/1 Min. Puffer/);
+    assert.match(card.html,/2 Min. Fußweg/);
+    assert.match(card.html,/Gl. 5.*Gl. 12/s);
+    assert.match(card.html,/Ersatzverkehr/);
+    assert.match(card.html,/&lt;svg&gt;/);
+    first.arrival=t(2);
+    show([first,walk,second]);
+    assert.match(card.html,/Anschluss gefährdet/);
+    show([first,second]);
+    assert.match(card.html,/Gehzeit unbekannt/);
+    assert.doesNotMatch(card.html,/Puffer/);
+  } finally {card.disconnectedCallback();}
 });

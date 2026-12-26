@@ -37,6 +37,34 @@ class Station(TypedDict):
     name: str
 
 
+class Stop(TypedDict):
+    """Intermediate call without provider metadata."""
+
+    name: str
+    time: str | None
+    cancelled: bool
+
+
+class Leg(TypedDict):
+    """One ride or walk in travel order."""
+
+    line: str | None
+    direction: str | None
+    origin: str | None
+    destination: str | None
+    departure: str | None
+    arrival: str | None
+    planned_departure: str | None
+    planned_arrival: str | None
+    start_track: str | None
+    end_track: str | None
+    cancelled: bool
+    reachable: bool
+    stops: list[Stop]
+    alerts: list[str]
+    live: bool
+
+
 class Row(TypedDict):
     """One departure or itinerary."""
 
@@ -48,6 +76,7 @@ class Row(TypedDict):
     platform: str | None
     alerts: list[str]
     direction: NotRequired[str | None]
+    legs: NotRequired[list[Leg]]
     destination: NotRequired[str]
     via: NotRequired[str]
     arrival: NotRequired[str | None]
@@ -145,8 +174,9 @@ def messages(records: Iterable[Record]) -> list[str]:
                 "disruption",
             ) or re.search(
                 r"baustelle|bauarbeiten|ersatzverkehr|"
-                r"ausfall|entfällt|sperrung",
-                body,
+                r"ausfall|entfällt|sperrung|schienenersatz|\bsev\b|"
+                r"umleitung|störung",
+                f"{remark.get('summary') or ''} {body}",
                 re.IGNORECASE,
             ):
                 summary = optional(remark.get("summary"))
@@ -161,6 +191,91 @@ def messages(records: Iterable[Record]) -> list[str]:
                 if clean:
                     result.append(clean[:400])
     return list(dict.fromkeys(result, True))[:4]
+
+
+def track(record: Record, side: str) -> str | None:
+    """Keep actual and changed planned tracks visible."""
+    current = optional(record.get(side + "Platform"))
+    planned = optional(record.get("planned" + side.title() + "Platform"))
+    if current and planned and current != planned:
+        return f"{current} statt {planned}"
+    return current or planned
+
+
+def vbb_leg(leg: Record) -> Leg:
+    """Extract the actual times and retain timetable fallback."""
+    start = optional(leg.get("plannedDeparture"))
+    end = optional(leg.get("plannedArrival"))
+    calls = items(leg.get("stopovers") or [])
+    stops = [
+        Stop(
+            name=text(obj(stop["stop"])["name"]),
+            time=optional(
+                stop.get("arrival")
+                or stop.get("departure")
+                or stop.get("plannedArrival")
+            ),
+            cancelled=bool(stop.get("cancelled")),
+        )
+        for stop in calls[1:-1]
+    ]
+    notices = messages([leg, *calls])
+    notices.extend(
+        f"Halt entfällt: {s['name']}" for s in stops if s["cancelled"]
+    )
+    return Leg(
+        line=optional(obj(leg.get("line") or {}).get("name")),
+        direction=optional(leg.get("direction")),
+        origin=optional(obj(leg.get("origin") or {}).get("name")),
+        destination=optional(obj(leg.get("destination") or {}).get("name")),
+        departure=optional(leg.get("departure")) or start,
+        arrival=optional(leg.get("arrival")) or end,
+        planned_departure=start,
+        planned_arrival=end,
+        start_track=track(leg, "departure"),
+        end_track=track(leg, "arrival"),
+        cancelled=bool(leg.get("cancelled")),
+        reachable=leg.get("reachable") is not False,
+        stops=stops,
+        alerts=notices,
+        live=number(leg.get("departureDelay")) is not None,
+    )
+
+
+def bvg_leg(leg: Record) -> Leg:
+    """BVG does not provide intermediate stations in the summary."""
+    service = obj(leg.get("service") or {})
+    origin = obj(leg.get("departureStop") or {})
+    dest = obj(leg.get("arrivalStop") or {})
+    start, planned_start, delay = (
+        bvg_time(obj(leg["departure"]))
+        if leg.get("departure")
+        else (None, None, None)
+    )
+    end, planned_end, _ = (
+        bvg_time(obj(leg["arrival"]))
+        if leg.get("arrival")
+        else (None, None, None)
+    )
+    return Leg(
+        line=optional(service.get("name")),
+        direction=optional(service.get("direction")),
+        origin=optional(origin.get("name")),
+        destination=optional(dest.get("name")),
+        departure=start,
+        arrival=end,
+        planned_departure=planned_start,
+        planned_arrival=planned_end,
+        start_track=optional(origin.get("track")),
+        end_track=optional(dest.get("track")),
+        cancelled=bool(leg.get("cancelled") or leg.get("isCancelled")),
+        reachable=leg.get("reachable") is not False,
+        stops=[],
+        alerts=["BVG meldet Einschränkungen"]
+        if leg.get("hasWarnings")
+        else [],
+        live=delay is not None,
+    )
 
 
 def primary(
@@ -196,9 +311,11 @@ def primary(
         rides = [leg for leg in legs if leg.get("line")]
         if not rides:
             continue
-        first, last = rides[0], legs[-1]
+        first, last = legs[0], legs[-1]
+        sections = [vbb_leg(leg) for leg in legs]
         rows.append(
             Row(
+                legs=sections,
                 destination=dest["name"],
                 line=" → ".join(
                     text(obj(leg["line"])["name"]) for leg in rides
@@ -219,7 +336,19 @@ def primary(
                 cancelled=any(
                     leg.get("cancelled") for leg in [journey, *legs]
                 ),
-                alerts=messages([journey, *legs]),
+                alerts=list(
+                    dict.fromkeys(
+                        [
+                            *messages([journey]),
+                            *(
+                                msg
+                                for section in sections
+                                for msg in section["alerts"]
+                            ),
+                        ],
+                        True,
+                    )
+                ),
             )
         )
     return rows
@@ -277,6 +406,7 @@ def backup(
             ]
             if not rides:
                 continue
+            row["legs"] = [bvg_leg(leg) for leg in legs]
             row.update(
                 {
                     "destination": dest["name"],
@@ -324,6 +454,7 @@ async def board(
                             "from": home["id"],
                             "to": dest["id"],
                             "results": "3",
+                            "stopovers": "true",
                             "remarks": "true",
                             "pretty": "false",
                         },

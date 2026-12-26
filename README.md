@@ -34,7 +34,7 @@ Die Suche übernimmt den ersten passenden Treffer. Prüfe die Stationsnamen auf 
 | Karte | Anzeige |
 |---|---|
 | Abfahrten | Nächste sechs Fahrten mit Richtung, Gleis, Verspätung und Ausfall |
-| Verbindungen | Bis zu zwei Fahrten je Ziel mit Umstieg und Ankunft |
+| Verbindungen | Bis zu drei Fahrten je Ziel mit Zeitlinie, Gleisen, Umstiegen und Zwischenhalten |
 | Verkehrsmeldungen | Meldungen zu den abgefragten Fahrten, einschließlich gemeldeter Ausfälle und Bauarbeiten |
 
 <details>
@@ -54,6 +54,16 @@ cards:
 ```
 
 </details>
+
+## Verbindungen lesen
+
+Die nächste Fahrt je Ziel ist aufgeklappt. Tippe auf eine alternative Abfahrt oder auf die Zwischenhalte einer Linie. Der Countdown bis zur Abfahrt läuft lokal im Minutentakt. Er berücksichtigt deinen Weg zum Startbahnhof nicht.
+
+**Beispiel** · Ankunft 08:33 auf Gleis 5, Weiterfahrt 08:36 auf Gleis 12. Von drei Minuten Umstiegszeit bleiben bei zwei Minuten angegebenem Fußweg **eine Minute Puffer**. Die Karte rechnet mit den gemeldeten Zeiten, ersatzweise mit dem Fahrplan. Bis zwei Minuten Puffer gilt der Umstieg als knapp. Ohne Gehzeit wird kein Puffer geschätzt und bis vier Minuten Umstiegszeit erscheint ein Hinweis. Negative Reserven oder vom Anbieter als unerreichbar markierte Anschlüsse werden hervorgehoben. Die Einschätzung garantiert keinen Anschluss.
+
+Der VBB liefert Zwischenhalte im selben Abruf. Bei der BVG-Ersatzquelle fehlen häufig Zwischenhalte und Gehzeiten. Änderungen am Gleis, entfallene Halte, Ausfälle und Ersatzverkehr erscheinen, soweit vom Anbieter gemeldet.
+
+**Offene Dashboards** · Fahrplanänderungen kommen vom HA-Sensor. Ab 1.3.0 lädt das Widget bei Änderungen von `update.berlin_transit` die neue Kartendarstellung aus Home Assistant nach. Keine weiteren Fahrplanabfragen. Beim ersten Wechsel von einer älteren Karte oder bei umbenannter Update-Entität das Dashboard neu laden. Neue Python-Funktionen brauchen weiterhin einen Core-Neustart.
 
 ## Wenn eine Karte einen Fehler zeigt
 
@@ -125,7 +135,7 @@ Erstellung aller Tags. Es zählt der erfolgreiche GitHub-Actions-Check
 für genau den Ziel-Commit. Bestehende Tags dürfen weder verschoben noch
 gelöscht werden. Die Regeln gelten auch für Administratoren.
 
-1. Version in `custom_components/berlin_transit/manifest.json` im Arbeitsbranch erhöhen.
+1. Version in `custom_components/berlin_transit/manifest.json` und `www/cards.js` im Arbeitsbranch erhöhen.
 2. Nach erfolgreicher Prüfung nach `main` übernehmen. Bei einem neuen
    Merge-Commit dessen eigenen Prüflauf abwarten.
 3. Einen stabilen GitHub-Release mit der Manifestversion als Tag

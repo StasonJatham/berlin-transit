@@ -287,3 +287,69 @@ async def test_transitions(caplog: pytest.LogCaptureFixture) -> None:
         "Departures source changed from VBB to BVG",
         "Departures source changed from BVG to VBB",
     ]
+
+
+@pytest.mark.asyncio
+async def test_complete_route() -> None:
+    """Retain transfer walks, actual tracks, skipped calls and warnings."""
+    client = MagicMock(spec=Client)
+    stamp = "2026-03-01T22:00:00+01:00"
+    client.fetch.return_value = {
+        "journeys": [
+            {
+                "legs": [
+                    {
+                        "line": {"name": "S3"},
+                        "departure": stamp,
+                        "destination": {"name": "Hub"},
+                        "arrivalPlatform": "5",
+                        "plannedArrivalPlatform": "6",
+                        "stopovers": [
+                            {},
+                            {"stop": {"name": "Mitte"}, "cancelled": True},
+                            {},
+                        ],
+                    },
+                    {"walking": True, "departure": stamp, "arrival": stamp},
+                    {
+                        "line": {"name": "S42"},
+                        "departurePlatform": "12",
+                        "reachable": False,
+                        "remarks": [
+                            {"type": "hint", "summary": "Ersatzverkehr"}
+                        ],
+                    },
+                ]
+            }
+        ]
+    }
+    station: Station = {"name": "Test", "id": "900000001"}
+    result = await board(client, station, station)
+    client.fetch.assert_awaited_once()
+    assert client.fetch.call_args.kwargs["stopovers"] == "true"
+    first, walk, last = result["rows"][0]["legs"]
+    assert first["end_track"] == "5 statt 6"
+    assert first["stops"][0]["cancelled"]
+    assert walk["line"] is None
+    assert last["start_track"] == "12"
+    assert not last["reachable"]
+    assert result["alerts"] == ["Halt entfällt: Mitte", "Ersatzverkehr"]
+
+
+def test_bvg_route() -> None:
+    """Normalize BVG tracks and delays without inventing walk times."""
+    moment = {"date": "2026-01-02", "time": "23:58:00", "delay": "PT3M"}
+    trip = {"departure": moment, "arrival": moment}
+    ride = {
+        **trip,
+        "service": {"name": "S1"},
+        "departureStop": {"track": "Gl. 1"},
+    }
+    result = backup(
+        {"connections": [{"summary": trip, "legs": [ride]}]},
+        {"name": "Test", "id": "123"},
+    )
+    leg = result[0]["legs"][0]
+    assert leg["departure"] == "2026-01-03T00:01:00+01:00"
+    assert leg["start_track"] == "Gl. 1"
+    assert not leg["stops"]
