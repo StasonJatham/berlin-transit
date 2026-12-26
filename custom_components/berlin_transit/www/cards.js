@@ -1,6 +1,12 @@
 // The same coordinator powers all cards. Render provider text as plain text.
 const escapeText = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-const time = value => value ? new Date(value).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Berlin"}) : "–";
+const clock = new Intl.DateTimeFormat("de-DE", {
+  hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin",
+});
+function time(value) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? clock.format(ms) : "–";
+}
 const short = name => escapeText(name?.replace(/ \(Berlin\)$/,""));
 const css = `
 ha-card{padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums}
@@ -11,6 +17,7 @@ ha-icon{color:var(--primary-color)}
 b{font-size:15px} .body{flex:1;min-width:0;overflow-wrap:anywhere}
 small,footer{color:var(--secondary-text-color);font-size:12px}
 small{display:block;margin-top:3px}
+footer[hidden]{display:none}
 footer{justify-content:space-between;margin-top:12px}
 .line{display:inline-block;background:color-mix(in srgb,var(--primary-color) 14%,transparent);padding:3px 7px;border-radius:7px;font-weight:600}
 .warn{color:var(--error-color);font-weight:600} .right{text-align:right;white-space:nowrap}
@@ -45,7 +52,15 @@ for(const [kind,title,icon] of [["departures","Abfahrten","train"],["routes","Ve
       return {entity:Object.keys(hass.states).find(k=>hass.states[k].attributes.departures?.rows && hass.states[k].attributes.routes) || "sensor.berlin_transit"};
     }
     static getConfigForm(){return {schema:[{name:"entity",required:true,selector:{entity:{integration:"berlin_transit"}}}]};}
-    constructor(){super();this.attachShadow({mode:"open"});}
+    constructor(){
+      super();
+      const root = this.attachShadow({mode:"open"});
+      root.innerHTML = `<style>${css}</style><ha-card>` +
+        `<header><ha-icon icon="mdi:${icon}"></ha-icon>${title}</header>` +
+        "<section></section><footer hidden><span></span><span></span></footer></ha-card>";
+      this.content = root.querySelector("section");
+      this.footer = root.querySelector("footer");
+    }
     connectedCallback(){this.render();}
     disconnectedCallback(){clearTimeout(this.tick);}
     setConfig(config){
@@ -67,6 +82,7 @@ for(const [kind,title,icon] of [["departures","Abfahrten","train"],["routes","Ve
       const remaining=Math.max(240000,(data?.interval || 90)*2000)-age;
       const stale=!data?.departures || this.last.state==="unavailable" || !(remaining>0);
       if(!stale)this.tick=setTimeout(()=>this.render(),remaining);
+      this.footer.hidden=stale;
       let body='<p class="warn">Keine aktuellen Fahrplandaten</p>';
       if(!stale){
         const boards=[data.departures,...data.routes];
@@ -75,9 +91,17 @@ for(const [kind,title,icon] of [["departures","Abfahrten","train"],["routes","Ve
         body=kind==="departures"?rows(data.departures,6):kind==="alerts"?notices(boards):data.routes.map(b=>"<h4>"+short(b.name)+"</h4>"+rows(b,2)).join("")||"Keine Ziele eingerichtet";
         if(sources.includes("offline"))body+='<p class="warn">Daten teilweise nicht verfügbar</p>';
         if(sources.includes("BVG"))body+="<small>Ersatzquelle · Meldungen ggf. unvollständig</small>";
-        body+='<footer><span>'+escapeText(sources.join(" / "))+'</span><span>Stand '+time(data.updated)+'</span></footer>';
+        body="<small>"+short(data.departures.name)+"</small>"+body;
+        const source=sources.join(" / ");
+        const stamp="Stand "+time(data.updated);
+        const [label,updated]=this.footer.children;
+        if(label.textContent!==source)label.textContent=source;
+        if(updated.textContent!==stamp)updated.textContent=stamp;
       }
-      this.shadowRoot.innerHTML=`<style>${css}</style><ha-card><header><ha-icon icon="mdi:${icon}"></ha-icon>${title}</header>${!stale?'<small>'+short(data.departures.name)+'</small>':""}${body}</ha-card>`;
+      if(this.markup!==body){
+        this.content.innerHTML=body;
+        this.markup=body;
+      }
     }
     getCardSize(){return kind==="alerts"?3:6;}
   }

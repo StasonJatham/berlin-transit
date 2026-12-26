@@ -72,7 +72,7 @@ bash scripts/check.sh
 ```
 
 Der Check prüft Ruff-Formatierung, alle konfigurierten Ruff-Regeln,
-mypy im strikten Modus, pycodestyle, pytest, JavaScript- und JSON-Syntax.
+mypy im strikten Modus, pycodestyle, pytest, JavaScript- und JSON-Syntax sowie drei Kartentests für Zeitstempel, Ausfälle und abgelaufene Daten.
 Fehler im Arbeitsbranch korrigieren und erneut pushen.
 
 Die GitHub-Regeln des Ursprungsrepositorys schützen `main` und die
