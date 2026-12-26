@@ -19,7 +19,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig("/berlin_transit", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, "/berlin_transit/cards.js?v=1.0.0")
+    add_extra_js_url(hass, "/berlin_transit/cards.js?v=1.0.1")
     return True
 
 
