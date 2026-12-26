@@ -122,18 +122,52 @@ def number(value: object) -> int | None:
     return value if type(value) is int else None
 
 
+def station_name(name: str) -> str:
+    """Allow only whitespace, case and optional Berlin suffix differences."""
+    return " ".join(name.casefold().split()).removesuffix(" (berlin)")
+
+
+def match_station(query: str, choices: list[tuple[str, str]]) -> Station:
+    """Reject fuzzy guesses and ambiguous matches."""
+    wanted = station_name(query)
+    matches = {
+        sid: name for sid, name in choices if station_name(name) == wanted
+    }
+    if not matches:
+        matches = {
+            sid: name
+            for sid, name in choices
+            if re.sub(r"^(?:s\+u|s|u) ", "", station_name(name)) == wanted
+        }
+    if len(matches) != 1:
+        raise LookupError(query)
+    sid, name = next(iter(matches.items()))
+    if not re.fullmatch(r"9[0-9]{8}", sid):
+        raise ValueError
+    return {"id": sid, "name": name}
+
+
+def line_key(name: str) -> str:
+    """Normalize spaces and case for lookup and departure filtering."""
+    return "".join(name.upper().split())
+
+
 async def station(client: Client, query: str) -> Station:
     """Resolve a station by ID or by name."""
     query = query.strip()
     if re.fullmatch(r"9[0-9]{8}", query):
         result = obj(await client.fetch(VBB, "stops/" + query))
+        if result["id"] != query:
+            raise LookupError(query)
         return {"id": query, "name": text(result["name"])}
+    if query.isdecimal():
+        raise LookupError(query)
     try:
         raw = await client.fetch(
             VBB,
             "locations",
             query=query,
-            results=5,
+            results=10,
             addresses="false",
             poi="false",
         )
@@ -152,14 +186,7 @@ async def station(client: Client, query: str) -> Station:
             if s.get("type") == "HST"
             and (m := re.search(r"@L=(9[0-9]{8})@", text(s["id"])))
         ]
-    if not choices:
-        raise LookupError(query)
-    sid, name = next(
-        (p for p in choices if p[1].casefold() == query.casefold()), choices[0]
-    )
-    if not re.fullmatch(r"[0-9]{1,16}", sid):
-        raise ValueError
-    return {"id": sid, "name": name}
+    return match_station(query, choices)
 
 
 def messages(records: Iterable[Record]) -> list[str]:
@@ -289,7 +316,7 @@ def primary(
             if not d.get("line"):
                 continue
             line = text(obj(d["line"])["name"])
-            if lines and line.upper() not in lines:
+            if lines and line_key(line) not in lines:
                 continue
             rows.append(
                 Row(
@@ -380,7 +407,7 @@ def backup(
     for entry in entries:
         service = obj(entry["service"]) if not dest else {}
         line = "" if dest else text(service["name"])
-        if not dest and lines and line.upper() not in lines:
+        if not dest and lines and line_key(line) not in lines:
             continue
         summary = obj(entry["summary"]) if dest else entry
         departure = obj(summary["departure"])
@@ -519,3 +546,24 @@ async def board(
         "rows": [],
         "alerts": [],
     }
+
+
+async def check_lines(client: Client, home: Station, lines: list[str]) -> bool:
+    """Require positive evidence at this exact stop, even during outages."""
+    try:
+        stop = obj(
+            await client.fetch(VBB, "stops/" + home["id"], linesOfStops="true")
+        )
+        if stop["id"] != home["id"]:
+            raise ValueError
+        available = {
+            line_key(text(line["name"])) for line in items(stop["lines"])
+        }
+    except ERRORS:
+        available = set()
+    if not available:
+        current = await board(client, home, lines=lines)
+        available = {line_key(row["line"]) for row in current["rows"]}
+        if not available:
+            raise ClientError
+    return set(lines) <= available

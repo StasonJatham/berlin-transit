@@ -17,7 +17,7 @@ globalThis.HTMLElement = class {
     const footer = { children: [{}, {}] };
     const header = {querySelectorAll:()=>[{},{}]};
     const shell = {classList:{toggle(){}}};
-    return { querySelector: name => ({ section, footer, header, "ha-card":shell })[name] };
+    return this.shadowRoot={ querySelector: name => ({ section, footer, header, "ha-card":shell })[name] };
   }
 };
 const {release} = await import("./custom_components/berlin_transit/www/cards.js");

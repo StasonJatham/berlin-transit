@@ -33,6 +33,8 @@ from custom_components.berlin_transit.transit import (
     backup,
     board,
     bvg_time,
+    check_lines,
+    match_station,
     primary,
 )
 
@@ -353,3 +355,53 @@ def test_bvg_route() -> None:
     assert leg["departure"] == "2026-01-03T00:01:00+01:00"
     assert leg["start_track"] == "Gl. 1"
     assert not leg["stops"]
+
+
+def test_exact_stations() -> None:
+    """Never silently select a fuzzy result."""
+    options = [("900000001", "S Beispiel (Berlin)")]
+    assert match_station("beispiel", options)["id"] == "900000001"
+    with pytest.raises(LookupError):
+        match_station("Beispil", options)
+    with pytest.raises(LookupError):
+        match_station("Beispiel", [*options, ("900000002", "U Beispiel")])
+
+
+@pytest.mark.asyncio
+async def test_lines_at_stop() -> None:
+    """Check all lines, including bus, suburban, underground and tram."""
+    client = MagicMock(spec=Client)
+    stop: Station = {"id": "900000002", "name": "Test"}
+    client.fetch.return_value = {
+        **stop,
+        "lines": [{"name": n} for n in ("S 3", "M10", "U5", "200", "61")],
+    }
+    assert await check_lines(client, stop, ["S3", "M10", "61", "200", "U5"])
+    assert not await check_lines(client, stop, ["S3", "S999"])
+
+
+@pytest.mark.asyncio
+async def test_reject_invalid_change() -> None:
+    """Reject impossible filters on an unchanged station before writing."""
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    client = MagicMock(spec=Client)
+    client.fetch.side_effect = [
+        [{"type": "stop", "name": "A", "id": "900000002"}],
+        {"id": "900000002", "lines": [{"name": "U5"}]},
+    ]
+    with (
+        patch(
+            "custom_components.berlin_transit.config_flow.client_for",
+            return_value=client,
+        ),
+        patch.object(flow, "async_update_reload_and_abort") as save,
+        patch.object(flow, "async_show_form") as form,
+    ):
+        await flow.form(
+            "reconfigure",
+            {"home": "A", "lines": "S99"},
+            {"home": "A", "lines": "U5"},
+        )
+        assert form.call_args.kwargs["errors"] == {"lines": "invalid_lines"}
+        save.assert_not_called()

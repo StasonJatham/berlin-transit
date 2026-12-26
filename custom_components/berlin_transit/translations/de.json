@@ -23,8 +23,9 @@
       }
     },
     "error": {
-      "invalid": "Bahnhöfe prüfen, doppelte Ziele entfernen.",
-      "cannot_connect": "Keine Verbindung zur Fahrplanauskunft."
+      "invalid": "Haltestelle unbekannt, mehrdeutig oder doppelt. Genauen Namen mit Präfix oder VBB-ID verwenden.",
+      "cannot_connect": "Keine Verbindung zur Fahrplanauskunft.",
+      "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen."
     }
   }
 }

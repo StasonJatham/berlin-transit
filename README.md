@@ -40,6 +40,8 @@ Die Suche übernimmt den ersten passenden Treffer. Prüfe die Stationsnamen auf 
 | Verbindungen | Bis zu drei Fahrten je Ziel mit Zeitlinie, Gleisen, Umstiegen und Zwischenhalten |
 | Verkehrsmeldungen | Meldungen zu den abgefragten Fahrten, einschließlich gemeldeter Ausfälle und Bauarbeiten |
 
+**Strecke ändern** · Als Administrator über den Stift auf einer Karte Start, bis zu vier Ziele (je eine Zeile) und optional Linien eingeben. Speichern ändert alle Karten desselben Sensors. Den Linienfilter für die Abfahrtstafel bei einem Startwechsel prüfen oder leeren. Die Routensuche bleibt ungefiltert. Eindeutige Haltestellennamen mit Präfix oder neunstellige VBB-IDs verwenden. Ohne eindeutige Bestätigung bleiben die bisherigen Einstellungen erhalten. Bei fehlender Linienliste können nur aktuell gemeldete Abfahrten als Nachweis dienen. Nach dem Update auf 1.5.0 Home Assistant einmal neu starten.
+
 Die drei kompakten Karten öffnen per Tipp auf das Ziel oder die Ankunft die Verbindungsdetails. Sie folgen dem hellen oder dunklen Design von Home Assistant und aktualisieren sich über den gemeinsamen Sensor ohne zusätzliche API-Anfragen.
 
 <details>

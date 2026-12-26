@@ -23,8 +23,9 @@
       }
     },
     "error": {
-      "invalid": "Check stations and remove duplicates.",
-      "cannot_connect": "Timetable service unavailable."
+      "invalid": "Unknown, ambiguous or duplicate stop. Use its full name with prefix or VBB ID.",
+      "cannot_connect": "Timetable service unavailable.",
+      "invalid_lines": "Lines not confirmed at departure stop. Check or clear the filter."
     }
   }
 }
