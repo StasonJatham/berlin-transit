@@ -66,10 +66,13 @@ for(const [kind,title,icon] of [["departures","Abfahrten","train"],["routes","Ve
     setConfig(config){
       if(this.config?.entity !== config.entity) this.last=null;
       this.config=config;
-      this.render();
+      if(this.currentHass)this.hass=this.currentHass;
+      else this.render();
     }
     set hass(hass){
-      const entity=hass.connected===false ? null : hass.states[this.config?.entity];
+      this.currentHass=hass;
+      if(!this.config)return;
+      const entity=hass.connected===false ? null : hass.states[this.config.entity];
       if(this.last===entity)return;
       this.last=entity;
       this.render();

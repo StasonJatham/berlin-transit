@@ -50,3 +50,22 @@ for (const [name, Card] of types) {
   });
 }
 assert.equal(types.size, 3);
+
+test("late configuration and changing sensors render without another state event", () => {
+  const Card = types.get("berlin-departures");
+  const card = new Card();
+  const sensor = name => ({state: "ok", attributes: {
+    updated: new Date().toISOString(), departures: {name, source: "VBB", rows: []}, routes: [],
+  }});
+  try {
+    card.hass = {states: {"sensor.a": sensor("Alpha"), "sensor.b": sensor("Beta")}};
+    card.setConfig({entity: "sensor.a"});
+    assert.match(card.html, /Alpha/);
+    card.setConfig({entity: "sensor.b"});
+    assert.match(card.html, /Beta/);
+    card.hass = {connected: false};
+    assert.match(card.html, /Keine aktuellen/);
+  } finally {
+    card.disconnectedCallback();
+  }
+});

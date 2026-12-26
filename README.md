@@ -1,20 +1,65 @@
-# Berlin Transit
+<p align="center">
+  <img src="custom_components/berlin_transit/brand/icon.png" width="128" height="128" alt="Berlin Transit – S-Bahn und Fernsehturm">
+</p>
 
-Abfahrten, Umstiege und Verkehrsmeldungen in Home Assistant für Berlin und Brandenburg. Kein API-Schlüssel erforderlich.
+# Berlin Transit für Home Assistant
 
-[![Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=StasonJatham&repository=berlin-transit&category=integration)
-[![Integration hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berlin_transit)
+**Wann fährt die nächste Bahn, wo muss ich umsteigen und gibt es Störungen?** Berlin Transit zeigt Abfahrten, Verbindungen und Verkehrsmeldungen in Berlin und Brandenburg direkt im Home-Assistant-Dashboard. Die Integration nutzt öffentliche VBB- und BVG-Fahrplandaten. Du brauchst keinen API-Schlüssel.
 
-1. Über den ersten Button im Marketplace installieren. Für [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=StasonJatham&repository=berlin-transit&category=integration) alternativ dieses Repository als benutzerdefinierte Integration hinzufügen. Bei Bedarf Home Assistant neu starten.
-2. Über den zweiten Button **Berlin Transit** einrichten. Beispiel für den Heimatbahnhof `S Ostkreuz`, Ziele `S Alexanderplatz, S Warschauer Straße`, Linien `S5, S7`. Bis zu vier Ziele. Präzise Stationsnamen oder neunstellige VBB-IDs verwenden. Die Suche übernimmt den ersten passenden Treffer. Zuordnung auf den Karten prüfen und über **Neu konfigurieren** ändern.
-3. Dashboard neu laden und über **Karte hinzufügen** nach Berlin Transit suchen. Die drei Karten sind enthalten. Bei mehreren Bahnhöfen den jeweiligen Sensor auswählen.
+[![GitHub Release](https://img.shields.io/github/v/release/StasonJatham/berlin-transit)](https://github.com/StasonJatham/berlin-transit/releases/latest)
+[![Qualitätsprüfung](https://github.com/StasonJatham/berlin-transit/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/StasonJatham/berlin-transit/actions/workflows/verify.yml)
+
+## Schnellstart
+
+**1. Installieren** · Öffne das Repository im Marketplace oder in HACS, lade Berlin Transit herunter und starte Home Assistant Core neu.
+
+[![Im Marketplace öffnen](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=StasonJatham&repository=berlin-transit&category=integration)
+[![In HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=StasonJatham&repository=berlin-transit&category=integration)
+
+**2. Integration hinzufügen** · Der folgende Button öffnet die Einrichtung in deiner Instanz.
+
+[![Berlin Transit zu Home Assistant hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berlin_transit)
+
+| Einstellung | Beispiel | Hinweis |
+|---|---|---|
+| Heimatbahnhof | `S Ostkreuz` | Stationsname oder neunstellige VBB-ID |
+| Ziele | `S Alexanderplatz, S Warschauer Straße` | Bis zu vier, durch Kommas getrennt |
+| Linien | `S5, S7` | Filter für die Abfahrtstafel |
+| Intervall | `90` | 60 bis 900 Sekunden |
+
+Die Suche übernimmt den ersten passenden Treffer. Prüfe die Stationsnamen auf den Karten. Über **Einstellungen → Geräte & Dienste → Berlin Transit → Neu konfigurieren** kannst du sie ändern.
+
+**3. Karten einfügen** · Dashboard neu laden, **Bearbeiten → Karte hinzufügen** öffnen und nach **Berlin Transit** suchen. Alle drei Lovelace-Karten sind enthalten und teilen sich einen Sensor.
+
+| Karte | Anzeige |
+|---|---|
+| Abfahrten | Nächste sechs Fahrten mit Richtung, Gleis, Verspätung und Ausfall |
+| Verbindungen | Bis zu zwei Fahrten je Ziel mit Umstieg und Ankunft |
+| Verkehrsmeldungen | Meldungen zu den abgefragten Fahrten, einschließlich gemeldeter Ausfälle und Bauarbeiten |
+
+<details>
+<summary>YAML für alle drei Karten</summary>
+
+Ersetze die Beispiel-Entität durch die Sensor-ID aus deiner Installation.
 
 ```yaml
-type: custom:berlin-departures
-entity: sensor.berlin_transit_s_ostkreuz_berlin
+type: vertical-stack
+cards:
+  - type: custom:berlin-departures
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
+  - type: custom:berlin-routes
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
+  - type: custom:berlin-alerts
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
 ```
 
-Weitere Kartentypen sind `custom:berlin-routes` und `custom:berlin-alerts`. Den tatsächlichen Sensornamen unter Entwicklerwerkzeuge prüfen.
+</details>
+
+## Wenn eine Karte einen Fehler zeigt
+
+- **Konfigurationsfehler auf allen drei Karten** · Prüfe zuerst, ob der Sensor aktuelle Daten hat. Lade die Seite nach dem Core-Neustart vollständig neu. Falls der Browser das Kartenmodul weiterhin nicht lädt, füge unter **Einstellungen → Dashboards → Ressourcen** im erweiterten Modus einmalig `/berlin_transit/cards.js?lovelace=1` als JavaScript-Modul hinzu. Reload genügt.
+- **Keine aktuellen Fahrplandaten** · Prüfe die Sensor-ID, den letzten Abruf und die Verbindung zu Home Assistant. Die Karten blenden veraltete Daten aus.
+- **Ersatzquelle** · Die BVG liefert die betroffenen Daten, solange der primäre Dienst ausfällt. Einzelne Meldungen können fehlen.
 
 ## Daten und Grenzen
 
