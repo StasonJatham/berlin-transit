@@ -18,7 +18,10 @@ from custom_components.berlin_transit.client import (
     Client,
     retry_seconds,
 )
-from custom_components.berlin_transit.config_flow import BerlinTransitFlow
+from custom_components.berlin_transit.config_flow import (
+    BerlinTransitFlow,
+    resolve,
+)
 from custom_components.berlin_transit.transit import backup, bvg_time, primary
 
 
@@ -137,3 +140,47 @@ async def test_interval() -> None:
     for interval in (59, 901):
         with pytest.raises(probatio.error.MultipleInvalid):
             schema({"home": "Test", "interval": interval})
+
+
+def test_dst() -> None:
+    """Add real elapsed minutes across Berlin's spring clock change."""
+    value = {"date": "2026-03-29", "time": "01:59:00", "delay": "PT2M"}
+    assert bvg_time(value)[0] == "2026-03-29T03:01:00+02:00"
+    assert (
+        bvg_time({**value, "delay": "-PT2M"})[0] == "2026-03-29T01:57:00+01:00"
+    )
+    assert bvg_time({**value, "delay": None})[2] is None
+    assert bvg_time({**value, "delay": "PT0S"})[2] == 0
+
+
+@pytest.mark.asyncio
+async def test_lookup_stops() -> None:
+    """Do not spend more quota after an invalid station."""
+    client = MagicMock(spec=Client)
+    client.fetch.return_value = []
+    with pytest.raises(LookupError, match="Missing"):
+        await resolve(client, ["Missing", "Other"])
+    client.fetch.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_interval_only() -> None:
+    """Existing stations need no new HTTP requests for interval changes."""
+    flow = BerlinTransitFlow()
+    old = {"home": "A", "destinations": "B", "lines": "S1"}
+    with (
+        patch.object(flow, "_get_reconfigure_entry"),
+        patch.object(flow, "async_update_reload_and_abort") as save,
+    ):
+        await flow.form(
+            "reconfigure",
+            {"home": "A", "destinations": "B", "interval": 120},
+            old,
+        )
+        assert save.call_args.kwargs["data_updates"] == {
+            "home": "A",
+            "destinations": "B",
+            "interval": 120,
+            "lines": "",
+            "filter": [],
+        }

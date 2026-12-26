@@ -4,12 +4,13 @@
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from html import unescape
 from typing import NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
+from homeassistant.util.dt import parse_duration
 
 from .client import BVG, VBB, Client
 
@@ -222,20 +223,12 @@ def bvg_time(t: Record) -> tuple[str, str, int | None]:
     dt = datetime.fromisoformat(
         text(t["date"]) + "T" + text(t["time"])
     ).replace(tzinfo=TZ)
-    m = re.fullmatch(
-        r"(-?)PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?",
-        optional(t.get("delay")) or "",
-    )
-    sec = (
-        sum(
-            int(n or 0) * k
-            for n, k in zip(m.groups()[1:], (3600, 60, 1), strict=True)
-        )
-        * (-1 if m[1] else 1)
-        if m
-        else None
-    )
-    return (dt + timedelta(seconds=sec or 0)).isoformat(), dt.isoformat(), sec
+    raw = optional(t.get("delay"))
+    delay = parse_duration(raw) if raw else None
+    if delay is None:
+        return dt.isoformat(), dt.isoformat(), None
+    actual = (dt.astimezone(UTC) + delay).astimezone(TZ)
+    return actual.isoformat(), dt.isoformat(), int(delay.total_seconds())
 
 
 def backup(raw: object, dest: Station | None) -> list[Row]:

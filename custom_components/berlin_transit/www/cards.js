@@ -46,19 +46,27 @@ for(const [kind,title,icon] of [["departures","Abfahrten","train"],["routes","Ve
     }
     static getConfigForm(){return {schema:[{name:"entity",required:true,selector:{entity:{integration:"berlin_transit"}}}]};}
     constructor(){super();this.attachShadow({mode:"open"});}
-    connectedCallback(){
-      clearInterval(this.tick);this.tick=setInterval(()=>{if(this.current)this.hass=this.current;},15000);
+    connectedCallback(){this.render();}
+    disconnectedCallback(){clearTimeout(this.tick);}
+    setConfig(config){
+      if(this.config?.entity !== config.entity) this.last=null;
+      this.config=config;
+      this.render();
     }
-    disconnectedCallback(){clearInterval(this.tick);this.current=null;this.last=null;}
-    setConfig(config){this.config=config;this.last=null;if(this.current)this.hass=this.current;}
     set hass(hass){
-      this.current=hass;
-      const entity=hass.states[this.config?.entity];
-      const data=entity?.attributes;
-      const stale=hass.connected===false || !data?.departures || entity.state==="unavailable" || !(Date.now()-Date.parse(data.updated)<Math.max(240000,(data.interval || 90)*2000));
-      if(this.last===entity && this.stale===stale)return;
+      const entity=hass.connected===false ? null : hass.states[this.config?.entity];
+      if(this.last===entity)return;
       this.last=entity;
-      this.stale=stale;
+      this.render();
+    }
+    render(){
+      clearTimeout(this.tick);
+      if(!this.isConnected)return;
+      const data=this.last?.attributes;
+      const age=Math.max(0,Date.now()-Date.parse(data?.updated));
+      const remaining=Math.max(240000,(data?.interval || 90)*2000)-age;
+      const stale=!data?.departures || this.last.state==="unavailable" || !(remaining>0);
+      if(!stale)this.tick=setTimeout(()=>this.render(),remaining);
       let body='<p class="warn">Keine aktuellen Fahrplandaten</p>';
       if(!stale){
         const boards=[data.departures,...data.routes];

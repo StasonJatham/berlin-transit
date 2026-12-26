@@ -1,13 +1,12 @@
 # Copyright 2026 StasonJatham
 """Configuration for Berlin Transit."""
 
-import asyncio
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigFlowResult
 
-from .client import client_for
+from .client import Client, client_for
 
 if TYPE_CHECKING:
     import probatio as vol
@@ -30,9 +29,15 @@ def split(value: str) -> list[str]:
     return [s.strip() for s in value.split(",") if s.strip()]
 
 
-def _check_stations(stations: list[Station]) -> None:
-    if len({s["id"] for s in stations}) != len(stations):
-        raise LookupError
+async def resolve(client: Client, names: list[str]) -> list[Station]:
+    """Stop at the first missing or duplicate station."""
+    stations: list[Station] = []
+    for name in names:
+        stop = await station(client, name)
+        if any(s["id"] == stop["id"] for s in stations):
+            raise LookupError(name)
+        stations.append(stop)
+    return stations
 
 
 class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
@@ -72,27 +77,26 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
             ):
                 errors["base"] = "invalid"
             else:
-                try:
-                    client = client_for(self.hass)
-                    home, *stops = await asyncio.gather(
-                        *(station(client, n) for n in names)
+                data = {"destinations": "", "lines": "", **values}
+                data["filter"] = split(str(data["lines"]).upper())
+                if old and all(
+                    data[k] == old.get(k, "") for k in ("home", "destinations")
+                ):
+                    return self.async_update_reload_and_abort(
+                        self._get_reconfigure_entry(), data_updates=data
                     )
-                    _check_stations([home, *stops])
+                try:
+                    home, *stops = await resolve(client_for(self.hass), names)
                 except ERRORS:
                     errors["base"] = "cannot_connect"
                 except LookupError:
                     errors["base"] = "invalid"
                 else:
-                    data = dict(
-                        values,
-                        origin=home,
-                        stops=stops,
-                        filter=split(str(values.get("lines", "")).upper()),
-                    )
+                    data.update(origin=home, stops=stops)
                     if step == "reconfigure":
                         return self.async_update_reload_and_abort(
                             self._get_reconfigure_entry(),
-                            data_updates=data,
+                            data=data,
                             title=home["name"],
                         )
                     return self.async_create_entry(

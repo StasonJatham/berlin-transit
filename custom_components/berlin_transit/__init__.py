@@ -16,6 +16,7 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from homeassistant.loader import async_get_integration
 
 from .client import client_for
 from .transit import Board, Station, board
@@ -56,7 +57,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         ]
     )
-    add_extra_js_url(hass, "/berlin_transit/cards.js?v=1.1.0")
+    integration = await async_get_integration(hass, DOMAIN)
+    add_extra_js_url(hass, f"/berlin_transit/cards.js?v={integration.version}")
     return True
 
 

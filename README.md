@@ -55,7 +55,7 @@ actions:
 mode: single
 ```
 
-Für ein Release die Version im Manifest und in der Karten-URL gemeinsam erhöhen, die folgenden Prüfungen ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
+Für ein Release die Version im Manifest erhöhen, die folgenden Prüfungen ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
 
 ```sh
 # Python 3.14 in einer separaten Testumgebung
