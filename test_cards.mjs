@@ -37,10 +37,11 @@ for (const [name, Card] of types) {
       const row = { line: "S1", when: new Date(now).toISOString(), cancelled };
       const board = { source: "VBB", rows: [row], alerts: [], name: "Test" };
       const attributes = { updated, departures: board, routes: [board] };
-      card.hass = { states: { "sensor.board": { attributes, state: "ok" } } };
+      card.hass = { user: {is_admin:true}, states: { "sensor.board": { attributes, state: "ok" } } };
     }
     try {
       refresh(-90000, false);
+      assert.doesNotMatch(card.html, /<form|mdi:pencil|Bahnhöfe ändern/);
       const writes = card.writes;
       const stamp = card.footer.children[1].textContent;
       refresh(0, false);

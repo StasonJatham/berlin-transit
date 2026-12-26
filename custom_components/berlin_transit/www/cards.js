@@ -9,19 +9,6 @@ function time(value) {
 }
 const short = name => escapeText(name?.replace(/ \(Berlin\)$/,""));
 const css = `
-ha-card header button.edit{margin-left:auto;display:grid;place-items:center;flex:none;width:38px;height:38px;border:none;border-radius:50%;background:var(--secondary-background-color);cursor:pointer}
-.morning header button.edit{margin:-8px 0 -8px 0}
-.morning header small{margin-left:auto;white-space:nowrap}
-.stations:not([hidden]){display:grid;gap:12px;padding:14px 0;font-size:14px;border-bottom:1px solid var(--divider-color)}
-.morning .stations{padding:16px}
-.stations input,.stations textarea{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;margin-top:5px;border-radius:9px;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color)}
-.stations [role=status]:empty{display:none}
-.stations .actions{display:flex;gap:8px;flex-wrap:wrap}
-ha-card .stations button{flex:1;padding:10px 8px;cursor:pointer;text-align:center;border-radius:10px;color:inherit;background:var(--secondary-background-color);border:none;font:inherit}
-ha-card .stations button[type=submit]{background:#245eb4;color:white;font-weight:600}
-.stations button:disabled{opacity:.55}
-
-
 ha-card{padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums}
 header,.row,footer{display:flex;align-items:center;gap:10px}
 header{font-weight:600;font-size:17px;margin-bottom:12px}
@@ -310,118 +297,16 @@ function compact(kind,data,selection){
   return hero+banner+list+(later.length?'<div class="access">Nächste '+escapeText(first.start)+'<b>'+later.map(j=>time(j.r.when)).join(" · ")+'</b></div>':"");
 }
 
-// Reuse HA's admin-only reconfigure flow and its shared provider budget.
-async function stations(hass,entity,edit){
-  const manifest=await hass.callWS({type:"manifest/get",integration:"berlin_transit"});
-  if(!manifest.version||/^1\.[0-4]\./.test(manifest.version))throw Error("restart");
-  const reg=await hass.callWS({type:"config/entity_registry/get",entity_id:entity});
-  if(!reg.config_entry_id||reg.platform!=="berlin_transit")throw Error("Wrong entry");
-  const path="config/config_entries/flow";
-  const f=await hass.callApi("POST",path,{handler:"berlin_transit",entry_id:reg.config_entry_id});
-  if(!f.flow_id||f.step_id!=="reconfigure")throw Error("Unexpected flow");
-  const url=path+"/"+f.flow_id;
-  let finished=false;
-  try{
-    const old=Object.fromEntries(f.data_schema.map(s=>[s.name,s.default]));
-    if(!old.home||!old.interval)throw Error("Missing settings");
-    if(!edit)return old;
-    if(["home","destinations","lines"].some(k=>old[k]!==edit.initial[k]))
-      return "Strecke wurde inzwischen geändert. Bitte neu öffnen.";
-    const result=await hass.callApi("POST",url,{...old,...edit.values});
-    finished=result.type==="abort";
-    if(finished&&result.reason==="reconfigure_successful")return "";
-    const errors=result.errors||{};
-    if(errors.lines)return "Linien am Start nicht bestätigt. Bitte prüfen oder den Filter leeren.";
-    if(errors.home||errors.destinations||errors.base==="invalid")
-      return (errors.home?"Abfahrt":"Ankunft")+": unbekannt, mehrdeutig oder doppelt. Genauen Namen mit S, U oder S+U oder die VBB-ID verwenden.";
-    return "Fahrplanauskunft nicht erreichbar. Bitte später erneut versuchen.";
-  }finally{
-    if(!finished)await hass.callApi("DELETE",url);
-  }
-}
-function stationEditor(card){
-  const root=card.shadowRoot, head=root.querySelector("header");
-  const existing=root.querySelector(".edit");
-  if(!card.currentHass?.user?.is_admin){
-    existing?.remove();root.querySelector(".stations")?.remove();return;
-  }
-  if(existing?.stationEntity===card.config.entity)return;
-  existing?.remove();root.querySelector(".stations")?.remove();
-  const toggle=document.createElement("button");
-  toggle.stationEntity=card.config.entity;
-  toggle.className="edit";
-  toggle.title="Bahnhöfe ändern";
-  toggle.setAttribute("aria-label",toggle.title);
-  toggle.setAttribute("aria-expanded","false");
-  toggle.innerHTML='<ha-icon icon="mdi:pencil-outline"></ha-icon>';
-  head.append(toggle);
-  const form=document.createElement("form");
-  form.className="stations";
-  form.hidden=true;
-  head.after(form);
-  form.innerHTML=`
-    <label>Abfahrt<input name="home" required maxlength="120"></label>
-    <label>Ankunft · ein Ziel pro Zeile, maximal vier<textarea name="destinations" rows="2"></textarea></label>
-    <label>Abfahrtstafel · Linienfilter, leer für alle<input maxlength="120" name="lines" placeholder="z. B. S3, S5"></label>
-    <small>Gilt für alle Karten dieses Sensors.</small>
-    <div role="status"></div>
-    <div class="actions"><button type="button">Abbrechen</button><button type="submit">Speichern</button></div>`;
-  const msg=form.querySelector("[role=status]"),save=form.querySelector("[type=submit]");
-  let initial;
-  function show(open){
-    form.hidden=!open;
-    toggle.setAttribute("aria-expanded",String(open));
-    if(!open)toggle.focus({preventScroll:true});
-  }
-  async function run(edit){
-    msg.textContent=edit?"Prüfe Bahnhöfe …":"Lade Strecke …";
-    toggle.disabled=true;
-    for(const input of form.querySelectorAll("input,textarea,button"))input.disabled=true;
-    try{
-      const result=await stations(card.currentHass,toggle.stationEntity,edit);
-      if(edit){
-        msg.textContent=result;
-        if(!result)show(false);
-      }else{
-        initial=result;
-        for(const k of ["home","destinations","lines"])
-          form.querySelector("[name="+k+"]").value=k==="destinations"?result[k].split(/,\s*/).join("\n"):result[k]||"";
-        msg.textContent="";
-      }
-    }catch(err){msg.textContent=err.message==="restart"?"Update ausstehend. Bitte Home Assistant neu starten.":"Bahnhöfe konnten nicht bearbeitet werden. Bitte erneut öffnen.";}
-    finally{
-      toggle.disabled=false;
-      for(const input of form.querySelectorAll("input,textarea,button"))input.disabled=false;
-      save.disabled=!initial;
-    }
-  }
-  toggle.onclick=()=>{
-    show(form.hidden);
-    if(!form.hidden){initial=null;form.reset();run();}
-  };
-  form.querySelector("[type=button]").onclick=()=>show(false);
-  form.onsubmit=e=>{
-    e.preventDefault();
-    if(save.disabled)return;
-    const stops=form.querySelector("textarea").value.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
-    const values={home:form.querySelector("[name=home]").value.trim(),destinations:stops.join(", "),lines:form.querySelector("[name=lines]").value.trim()};
-    if(!values.home||!stops.length||stops.length>4||stops.some(s=>s.length>120)){
-      msg.textContent="Bitte einen Start und ein bis vier Ziele mit je maximal 120 Zeichen angeben.";return;
-    }
-    if(Object.keys(values).every(k=>values[k]===initial[k]))show(false);
-    else run({initial,values});
-  };
-}
-
-
 export function draw(kind){
   clearTimeout(this.tick);
   if(!this.isConnected)return;
   if(this.skin!==css){
     this.shadowRoot.querySelector("style").textContent=css;
+    // Remove controls left on mounted cards by the 1.5.0 renderer.
+    this.shadowRoot.querySelector("header .edit")?.remove();
+    this.shadowRoot.querySelector("form.stations")?.remove();
     this.skin=css;
   }
-  if(this.config)stationEditor(this);
   const mini=compactKinds.includes(kind);
   const data=this.last?.attributes;
   const age=Math.max(0,Date.now()-Date.parse(data?.updated));
@@ -472,7 +357,7 @@ export function draw(kind){
 }
 
 // HA pushes installed-version changes. One module fetch for all mounted cards.
-export const release="1.5.0";
+export const release="1.5.1";
 let active=release, renderer=draw, loading=false, retryAfter=0;
 const refreshed="berlin-transit-renderer";
 async function upgrade(version){
