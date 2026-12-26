@@ -180,9 +180,9 @@ class RouteForms(ConfigEntryBaseFlow):
         """Ask the user instead of guessing at similar names."""
         index = len(self._resolved)
         if user_input is not None:
-            sid = str(user_input["stop"])
             if not user_input.get("stop"):
                 return self._choices({"stop": "choose_stop"})
+            sid = str(user_input["stop"])
             if sid in self._options:
                 if any(s["id"] == sid for s in self._resolved):
                     return self._form({"destinations": "duplicate"})

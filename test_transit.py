@@ -462,6 +462,9 @@ async def test_reject_invalid_change() -> None:
     ):
         first = await flow.async_step_user({"home": "Tes"})
         assert first["step_id"] == "choose"
+        missing = await flow.async_step_choose({})
+        assert missing.get("errors") == {"stop": "choose_stop"}
+        save.assert_not_called()
         lines = await flow.async_step_choose({"stop": "900000002"})
         assert lines["step_id"] == "filter"
         error = await flow.async_step_filter({"lines": ["S99"]})
