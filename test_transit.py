@@ -24,10 +24,12 @@ from custom_components.berlin_transit.client import (
 )
 from custom_components.berlin_transit.config_flow import (
     BerlinTransitFlow,
+    EditRoute,
 )
 from custom_components.berlin_transit.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.berlin_transit.sensor import TransitBoard
 from custom_components.berlin_transit.transit import (
     Station,
     available_lines,
@@ -485,3 +487,71 @@ async def test_destination_errors() -> None:
             {"home": "Test", "destinations": ["S Test"]}
         )
         assert duplicate.get("errors") == {"destinations": "duplicate"}
+
+
+def test_departure_is_timestamp() -> None:
+    """The next departure must be a timezone-aware HA timestamp."""
+    entry = MagicMock()
+    entry.entry_id = "existing"
+    entry.data = {"origin": {"name": "A"}}
+    stamp = "2026-12-26T14:05:00+01:00"
+    rows = [
+        {"cancelled": True, "when": "2026-12-26T13:59:00+01:00"},
+        {"cancelled": False, "when": "2026-12-26T14:01:00"},
+        {"cancelled": False, "when": stamp},
+    ]
+    entry.runtime_data.data = {"departures": {"rows": rows}}
+    sensor = TransitBoard(entry)
+    assert sensor.unique_id == "existing"
+    assert sensor.device_class == "timestamp"
+    value = sensor.native_value
+    assert value is not None
+    assert value.isoformat() == stamp
+    rows.clear()
+    assert sensor.native_value is None
+
+
+@pytest.mark.asyncio
+async def test_quick_edit() -> None:
+    """Change one destination without line discovery or a second entry."""
+    entry = MagicMock()
+    entry.options = {}
+    entry.data = {
+        "home": "A",
+        "origin": {"name": "A", "id": "900000001"},
+        "destinations": ["B"],
+        "stops": [{"name": "B", "id": "900000002"}],
+        "filter": ["S3"],
+        "interval": 120,
+    }
+    flow = BerlinTransitFlow.async_get_options_flow(entry)
+    assert isinstance(flow, EditRoute)
+    flow.hass = MagicMock()
+    flow.handler = "existing"
+    flow.hass.config_entries.async_get_known_entry.return_value = entry
+    with (
+        patch("custom_components.berlin_transit.config_flow.client_for"),
+        patch(
+            "custom_components.berlin_transit.config_flow.station",
+            return_value={"name": "C", "id": "900000003"},
+        ) as lookup,
+        patch(
+            "custom_components.berlin_transit.config_flow.available_lines"
+        ) as lines,
+        patch.object(flow, "async_create_entry"),
+    ):
+        result = await flow.async_step_init()
+        assert result["data_schema"] is not None
+        values = result["data_schema"]({})
+        assert values["destinations"] == ["B"]
+        values["destinations"] = ["C"]
+        await flow.async_step_init(values)
+        lookup.assert_awaited_once()
+        lines.assert_not_awaited()
+        update = flow.hass.config_entries.async_update_entry
+        update.assert_called_once()
+        assert update.call_args.args == (entry,)
+        data = update.call_args.kwargs["data"]
+        assert data["destinations"] == ["C"]
+        assert data["filter"] == ["S3"]
+        assert data["interval"] == entry.data["interval"]

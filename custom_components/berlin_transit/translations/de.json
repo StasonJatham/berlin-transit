@@ -62,5 +62,60 @@
     "abort": {
       "reconfigure_successful": "Strecke gespeichert."
     }
+  },
+  "options": {
+    "step": {
+      "choose": {
+        "title": "Haltestelle auswählen",
+        "description": "Welche Haltestelle meinst du mit „{query}“? Mit ↩ kannst du die Eingabe ändern.",
+        "data": {
+          "stop": "Suchergebnisse"
+        }
+      },
+      "filter": {
+        "title": "Abfahrten ab {station}",
+        "description": "{count} Linien bestätigt. Bei fehlenden Fahrplandaten bleibt die bisherige Auswahl verfügbar.",
+        "data": {
+          "lines": "Linien"
+        },
+        "data_description": {
+          "lines": "Leer lassen für alle Linien. Der Filter gilt nur für die Abfahrtstafel, auch Umstiege bleiben sichtbar."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Erweiterte Einstellungen",
+            "data": {
+              "interval": "Aktualisierungsintervall"
+            },
+            "data_description": {
+              "interval": "60–900 Sekunden. Empfohlen sind 90 Sekunden."
+            }
+          }
+        }
+      },
+      "init": {
+        "title": "Strecke bearbeiten",
+        "data": {
+          "home": "Starthaltestelle",
+          "destinations": "Ziele",
+          "settings": "Linien oder Intervall ändern"
+        },
+        "data_description": {
+          "home": "Name oder VBB-ID, z. B. S Ostkreuz.",
+          "destinations": "Zum Ändern direkt ins Ziel tippen. Maximal vier Ziele.",
+          "settings": "Bei einem neuen Start erscheint die Linienauswahl automatisch."
+        }
+      }
+    },
+    "error": {
+      "invalid": "Haltestelle nicht gefunden. Prüfe den Namen oder nutze die neunstellige VBB-ID.",
+      "cannot_connect": "Keine Verbindung zur Fahrplanauskunft.",
+      "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen.",
+      "duplicate": "Diese Haltestelle ist bereits Start oder Ziel. Entferne den doppelten Eintrag.",
+      "too_many": "Bitte höchstens vier Ziele hinzufügen."
+    },
+    "abort": {
+      "changed": "Strecke wurde inzwischen geändert. Bitte erneut öffnen."
+    }
   }
 }

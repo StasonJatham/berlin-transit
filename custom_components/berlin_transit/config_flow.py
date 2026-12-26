@@ -4,11 +4,17 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntryBaseFlow,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector as sel
 
-from . import DOMAIN, Settings
+from . import DOMAIN, Entry, Settings
 from .client import client_for
 from .transit import (
     ERRORS,
@@ -39,7 +45,7 @@ def targets(old: Mapping[str, object]) -> list[str]:
     return list(cast("list[str]", value))
 
 
-class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
+class RouteForms(ConfigEntryBaseFlow):
     """Commit only after the last step."""
 
     _step: str
@@ -50,26 +56,12 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
     _lines: set[str]
     _selected: list[str]
 
-    async def async_step_user(
-        self, user_input: Input | None = None
-    ) -> ConfigFlowResult:
-        """Set up a new board."""
-        self._step = "user"
-        self._old = {}
-        return await self._route(user_input)
-
-    async def async_step_reconfigure(
-        self, user_input: Input | None = None
-    ) -> ConfigFlowResult:
-        """Edit an existing board without changing the sensor."""
-        self._step = "reconfigure"
-        self._old = self._get_reconfigure_entry().data
-        return await self._route(user_input)
+    _quick: bool = False
 
     def _form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
         return self.async_show_form(
             step_id=self._step,
-            last_step=False,
+            last_step=self._step == "init",
             errors=errors,
             data_schema=vol.Schema(
                 {
@@ -79,6 +71,15 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
                     vol.Optional(
                         "destinations", default=self._names[1:]
                     ): sel.TextSelector({"multiple": True}),
+                    **(
+                        {
+                            vol.Optional(
+                                "settings", default=not self._quick
+                            ): sel.BooleanSelector()
+                        }
+                        if self._step == "init"
+                        else {}
+                    ),
                 }
             ),
         )
@@ -134,6 +135,9 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
             if any(s["id"] == stop["id"] for s in self._resolved):
                 return self._form({field: "duplicate"})
             self._resolved.append(stop)
+        return await self._filters()
+
+    async def _filters(self) -> ConfigFlowResult:
         origin = self._resolved[0]
         same = (
             self._old
@@ -142,8 +146,10 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
         self._selected = (
             list(cast("Settings", self._old)["filter"]) if same else []
         )
+        if same and self._quick:
+            return self._save(self._selected, {})
         try:
-            self._lines = await available_lines(client, origin)
+            self._lines = await available_lines(client_for(self.hass), origin)
         except ERRORS:
             self._lines = set()
         return await self.async_step_filter()
@@ -255,8 +261,65 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
             "lines": ", ".join(lines),
             "interval": interval,
         }
+        return self._commit(data, origin["name"])
+
+    def _commit(self, data: Input, title: str) -> ConfigFlowResult:
+        raise NotImplementedError
+
+
+class BerlinTransitFlow(RouteForms, ConfigFlow, domain=DOMAIN):
+    """Set up a board or open the full reconfiguration wizard."""
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: Entry) -> OptionsFlow:
+        """Expose a direct settings button on the integration entry."""
+        del config_entry
+        return EditRoute()
+
+    async def async_step_user(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Set up a new board."""
+        self._step = "user"
+        self._old = {}
+        return await self._route(user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Edit an existing board without changing the sensor."""
+        self._step = "reconfigure"
+        self._old = self._get_reconfigure_entry().data
+        return await self._route(user_input)
+
+    def _commit(self, data: Input, title: str) -> ConfigFlowResult:
         if self._step == "reconfigure":
             return self.async_update_reload_and_abort(
-                self._get_reconfigure_entry(), data=data, title=origin["name"]
+                self._get_reconfigure_entry(), data=data, title=title
             )
-        return self.async_create_entry(title=origin["name"], data=data)
+        return self.async_create_entry(title=title, data=data)
+
+
+class EditRoute(RouteForms, OptionsFlow):
+    """Edit a board in place. Keep a single source of settings."""
+
+    async def async_step_init(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Skip filter discovery when editing destinations only."""
+        self._step = "init"
+        if user_input is None:
+            self._old = self.config_entry.data
+        self._quick = not (user_input and user_input.get("settings"))
+        return await self._route(user_input)
+
+    def _commit(self, data: Input, title: str) -> ConfigFlowResult:
+        entry = self.config_entry
+        if entry.data != self._old:
+            return self.async_abort(reason="changed")
+        if self.hass.config_entries.async_update_entry(
+            entry, data=data, title=title
+        ):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(title="", data=dict(entry.options))

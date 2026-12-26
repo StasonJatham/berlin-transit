@@ -1,9 +1,10 @@
 # Copyright 2026 StasonJatham
 """Expose the next departure and current timetable."""
 
+from datetime import datetime
 from typing import cast
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import (
     AddConfigEntryEntitiesCallback,
@@ -31,6 +32,7 @@ class TransitBoard(
 ):
     """Next departure with non-recorded schedule details."""
 
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:train"
     _attr_should_poll = False
     _unrecorded_attributes = frozenset({"departures", "routes", "updated"})
@@ -44,16 +46,18 @@ class TransitBoard(
         )
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> datetime | None:
         """Return the next non-cancelled departure."""
-        return next(
-            (
-                r["when"]
-                for r in self.coordinator.data["departures"]["rows"]
-                if not r["cancelled"]
-            ),
-            None,
-        )
+        for row in self.coordinator.data["departures"]["rows"]:
+            if row["cancelled"]:
+                continue
+            try:
+                departure = datetime.fromisoformat(row["when"])
+            except ValueError:
+                continue
+            if departure.tzinfo is not None:
+                return departure
+        return None
 
     @property
     def extra_state_attributes(self) -> Snapshot:
