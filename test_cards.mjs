@@ -15,7 +15,9 @@ globalThis.HTMLElement = class {
     const host = this;
     const section = { querySelectorAll: () => [], set innerHTML(value) { host.writes++; host.html = value; } };
     const footer = { children: [{}, {}] };
-    return { querySelector: name => ({ section, footer })[name] };
+    const header = {querySelectorAll:()=>[{},{}]};
+    const shell = {classList:{toggle(){}}};
+    return { querySelector: name => ({ section, footer, header, "ha-card":shell })[name] };
   }
 };
 const {release} = await import("./custom_components/berlin_transit/www/cards.js");
@@ -54,7 +56,7 @@ for (const [name, Card] of types) {
     }
   });
 }
-assert.equal(types.size, 3);
+assert.equal(types.size, 6);
 
 test("late configuration and changing sensors render without another state event", () => {
   const Card = types.get("berlin-departures");
@@ -101,5 +103,23 @@ test("route buffers use actual times, not just planned intervals", () => {
     show([first,second]);
     assert.match(card.html,/Gehzeit unbekannt/);
     assert.doesNotMatch(card.html,/Puffer/);
+  } finally {card.disconnectedCallback();}
+});
+
+test("matrix groups shared departures and keeps different departures separate", () => {
+  const card = new (types.get("berlin-matrix"))();
+  card.setConfig({entity:"route"});
+  const t = mins => new Date(Date.now()+mins*60000).toISOString();
+  const trip = {line:"S3",when:t(5),arrival:t(25),legs:[{line:"S3"}]};
+  const a = {name:"Nord",source:"VBB",rows:[trip]};
+  const b = {...a,name:"Süd",rows:[{...trip,arrival:t(30)}]};
+  function count() {
+    card.hass={states:{route:{attributes:{updated:new Date().toISOString(),departures:a,routes:[a,b]}}}};
+    return (card.html.match(/class="start /g)||[]).length;
+  }
+  try {
+    assert.equal(count(),1);
+    b.rows[0].when=t(15);
+    assert.equal(count(),2);
   } finally {card.disconnectedCallback();}
 });

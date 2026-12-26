@@ -29,22 +29,33 @@
 
 Die Suche übernimmt den ersten passenden Treffer. Prüfe die Stationsnamen auf den Karten. Über **Einstellungen → Geräte & Dienste → Berlin Transit → Neu konfigurieren** kannst du sie ändern.
 
-**3. Karten einfügen** · Dashboard neu laden, **Bearbeiten → Karte hinzufügen** öffnen und nach **Berlin Transit** suchen. Alle drei Lovelace-Karten sind enthalten und teilen sich einen Sensor.
+**3. Karten einfügen** · Dashboard neu laden, **Bearbeiten → Karte hinzufügen** öffnen und nach **Berlin Transit** suchen. Alle sechs Lovelace-Karten sind enthalten und teilen sich einen Sensor.
 
 | Karte | Anzeige |
 |---|---|
+| Ziele auf einen Blick | Nächste Abfahrt und Ankunft je Ziel mit Umstiegspuffer |
+| Abfahrtsmatrix | Ankunftszeiten mehrerer Ziele je Startfahrt vergleichen |
+| Strecken im Vergleich | Zeitlinie je Ziel mit Gleisen und Umstiegszeiten |
 | Abfahrten | Nächste sechs Fahrten mit Richtung, Gleis, Verspätung und Ausfall |
 | Verbindungen | Bis zu drei Fahrten je Ziel mit Zeitlinie, Gleisen, Umstiegen und Zwischenhalten |
 | Verkehrsmeldungen | Meldungen zu den abgefragten Fahrten, einschließlich gemeldeter Ausfälle und Bauarbeiten |
 
+Die drei kompakten Karten öffnen per Tipp auf das Ziel oder die Ankunft die Verbindungsdetails. Sie folgen dem hellen oder dunklen Design von Home Assistant und aktualisieren sich über den gemeinsamen Sensor ohne zusätzliche API-Anfragen.
+
 <details>
-<summary>YAML für alle drei Karten</summary>
+<summary>YAML für alle sechs Karten</summary>
 
 Ersetze die Beispiel-Entität durch die Sensor-ID aus deiner Installation.
 
 ```yaml
 type: vertical-stack
 cards:
+  - type: custom:berlin-overview
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
+  - type: custom:berlin-matrix
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
+  - type: custom:berlin-compare
+    entity: sensor.berlin_transit_s_ostkreuz_berlin
   - type: custom:berlin-departures
     entity: sensor.berlin_transit_s_ostkreuz_berlin
   - type: custom:berlin-routes
@@ -67,7 +78,7 @@ Der VBB liefert Zwischenhalte im selben Abruf. Bei der BVG-Ersatzquelle fehlen h
 
 ## Wenn eine Karte einen Fehler zeigt
 
-- **Konfigurationsfehler auf allen drei Karten** · Prüfe zuerst, ob der Sensor aktuelle Daten hat. Lade die Seite nach dem Core-Neustart vollständig neu. Falls der Browser das Kartenmodul weiterhin nicht lädt, füge unter **Einstellungen → Dashboards → Ressourcen** im erweiterten Modus einmalig `/berlin_transit/cards.js?lovelace=1` als JavaScript-Modul hinzu. Reload genügt.
+- **Konfigurationsfehler auf allen Karten** · Prüfe zuerst, ob der Sensor aktuelle Daten hat. Lade die Seite nach dem Core-Neustart vollständig neu. Falls der Browser das Kartenmodul weiterhin nicht lädt, füge unter **Einstellungen → Dashboards → Ressourcen** im erweiterten Modus einmalig `/berlin_transit/cards.js?lovelace=1` als JavaScript-Modul hinzu. Reload genügt.
 - **Keine aktuellen Fahrplandaten** · Prüfe die Sensor-ID, den letzten Abruf und die Verbindung zu Home Assistant. Die Karten blenden veraltete Daten aus.
 - **Ersatzquelle** · Die BVG liefert die betroffenen Daten, solange der primäre Dienst ausfällt. Einzelne Meldungen können fehlen.
 
