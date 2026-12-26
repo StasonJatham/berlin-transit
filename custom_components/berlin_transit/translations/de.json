@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Berlin Transit",
+        "description": "Bahnhof mit Präfix (z. B. S Ostkreuz) oder VBB-ID. Ziele und Linien mit Komma trennen. Der Linienfilter gilt nur für die Abfahrtstafel.",
+        "data": {
+          "home": "Heimatbahnhof",
+          "destinations": "Ziele (bis zu vier)",
+          "lines": "Linien (optional)"
+        }
+      },
+      "reconfigure": {
+        "title": "Berlin Transit",
+        "description": "Bahnhof mit Präfix (z. B. S Ostkreuz) oder VBB-ID. Ziele und Linien mit Komma trennen. Der Linienfilter gilt nur für die Abfahrtstafel.",
+        "data": {
+          "home": "Heimatbahnhof",
+          "destinations": "Ziele (bis zu vier)",
+          "lines": "Linien (optional)"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Bahnhöfe prüfen, doppelte Ziele entfernen.",
+      "cannot_connect": "Keine Verbindung zur Fahrplanauskunft."
+    }
+  }
+}

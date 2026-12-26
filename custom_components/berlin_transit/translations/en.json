@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Berlin Transit",
+        "description": "Use names with station prefix or VBB IDs. Separate destinations and lines with commas. Lines only filter the departure board.",
+        "data": {
+          "home": "Home station",
+          "destinations": "Destinations (up to four)",
+          "lines": "Lines (optional)"
+        }
+      },
+      "reconfigure": {
+        "title": "Berlin Transit",
+        "description": "Use names with station prefix or VBB IDs. Separate destinations and lines with commas. Lines only filter the departure board.",
+        "data": {
+          "home": "Home station",
+          "destinations": "Destinations (up to four)",
+          "lines": "Lines (optional)"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Check stations and remove duplicates.",
+      "cannot_connect": "Timetable service unavailable."
+    }
+  }
+}

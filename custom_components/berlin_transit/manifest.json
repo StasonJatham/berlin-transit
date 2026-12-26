@@ -1,0 +1,16 @@
+{
+  "domain": "berlin_transit",
+  "name": "Berlin Transit",
+  "codeowners": [
+    "@StasonJatham"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/StasonJatham/berlin-transit",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/StasonJatham/berlin-transit/issues",
+  "version": "1.0.0"
+}

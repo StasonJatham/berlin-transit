@@ -1,0 +1,50 @@
+# Berlin Transit
+
+Abfahrten, Umstiege und Verkehrsmeldungen in Home Assistant für Berlin und Brandenburg. Kein API-Schlüssel erforderlich.
+
+[![Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=StasonJatham&repository=berlin-transit&category=integration)
+[![Integration hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berlin_transit)
+
+1. Über den ersten Button im Marketplace installieren. Für [HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=StasonJatham&repository=berlin-transit&category=integration) alternativ dieses Repository als benutzerdefinierte Integration hinzufügen. Bei Bedarf Home Assistant neu starten.
+2. Über den zweiten Button **Berlin Transit** einrichten. Beispiel für den Heimatbahnhof `S Ostkreuz`, Ziele `S Alexanderplatz, S Warschauer Straße`, Linien `S5, S7`. Bis zu vier Ziele. Präzise Stationsnamen oder neunstellige VBB-IDs verwenden. Die Suche übernimmt den ersten passenden Treffer. Zuordnung auf den Karten prüfen und über **Neu konfigurieren** ändern.
+3. Dashboard neu laden und über **Karte hinzufügen** nach Berlin Transit suchen. Die drei Karten sind enthalten. Bei mehreren Bahnhöfen den jeweiligen Sensor auswählen.
+
+```yaml
+type: custom:berlin-departures
+entity: sensor.berlin_transit_s_ostkreuz_berlin
+```
+
+Weitere Kartentypen sind `custom:berlin-routes` und `custom:berlin-alerts`. Den tatsächlichen Sensornamen unter Entwicklerwerkzeuge prüfen.
+
+## Daten und Grenzen
+
+Alle 90 Sekunden fragt Home Assistant den [VBB-Dienst von transport.rest](https://v6.vbb.transport.rest/) ab. Bei Fehlern wechselt jede betroffene Abfrage einzeln zur [BVG](https://www.bvg.de/). Die öffentlichen Dienste erhalten Stationsnamen bzw. IDs und die IP-Adresse. Beide Schnittstellen sind inoffiziell und können ausfallen oder sich ändern. Keine Verbindung zu BVG oder VBB als Herausgeber.
+
+Die Tafel filtert nach Linie in beiden Richtungen. Verbindungen bleiben ungefiltert, damit Alternativen sichtbar sind. Angegeben sind Abfahrt, ggf. Verspätung in Minuten, Gleis, Umstieg und Ankunft in Berliner Zeit. „Plan“ bedeutet keine Echtzeitangabe. Der Sensor zeigt die nächste nicht ausgefallene Abfahrt als ISO-Zeit, die Attribute enthalten die Ergebnisse. Bei Ausfall beider Quellen wird kein alter Fahrplan als aktuell angezeigt.
+
+Meldungen umfassen nur Hinweise zu abgefragten Fahrten, inklusive übermittelter Bauarbeiten und Ausfälle. Aus dem Fahrplan entfernte Züge können fehlen. Die BVG-Ersatzquelle liefert weniger Details. Für längerfristige Planung die [Bauinformationen der S-Bahn](https://sbahn.berlin/fahren/bauen-stoerung/) prüfen.
+
+## Aktualisierungen
+
+Stabile GitHub-Releases erscheinen über die Update-Entität des Marketplace. Optional nur diese Integration automatisch installieren (Entitäts-ID prüfen). Neue Python-Versionen benötigen in der Regel einen Neustart von Home Assistant. Die Automation löst keinen Neustart aus.
+
+```yaml
+alias: Berlin Transit automatisch aktualisieren
+triggers:
+  - trigger: state
+    entity_id: update.berlin_transit
+    to: "on"
+  - trigger: time
+    at: "03:30:00"
+conditions:
+  - condition: state
+    entity_id: update.berlin_transit
+    state: "on"
+actions:
+  - action: update.install
+    target:
+      entity_id: update.berlin_transit
+mode: single
+```
+
+Für ein Release die Version im Manifest und in der Karten-URL gemeinsam erhöhen, `uv run --with aiohttp python test_transit.py` und `node --check custom_components/berlin_transit/www/cards.js` ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
