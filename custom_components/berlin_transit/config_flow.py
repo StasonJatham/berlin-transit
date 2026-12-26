@@ -1,12 +1,22 @@
 # Copyright 2026 StasonJatham
-"""Configuration for Berlin Transit."""
+"""Native route, station choice and departure filter forms."""
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import selector as sel
 
-from .client import Client, client_for
+from . import DOMAIN, Settings
+from .client import client_for
+from .transit import (
+    ERRORS,
+    Station,
+    StationChoiceError,
+    available_lines,
+    station,
+)
 
 if TYPE_CHECKING:
     import probatio as vol
@@ -15,132 +25,235 @@ else:
         import probatio as vol
     except ImportError:
         import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow
-
-from . import DOMAIN
-from .transit import ERRORS, Station, check_lines, line_key, station
 
 MAX_STATIONS = 5
 MAX_LENGTH = 120
+type Input = dict[str, object]
 
 
-def split(value: str) -> list[str]:
-    """Parse comma-separated inputs."""
-    return [s.strip() for s in value.split(",") if s.strip()]
-
-
-async def resolve(client: Client, names: list[str]) -> list[Station]:
-    """Stop at the first missing or duplicate station."""
-    stations: list[Station] = []
-    for name in names:
-        stop = await station(client, name)
-        if any(s["id"] == stop["id"] for s in stations):
-            raise LookupError(name)
-        stations.append(stop)
-    return stations
-
-
-class InvalidLinesError(Exception):
-    """The selected stop does not confirm the requested lines."""
+def targets(old: Mapping[str, object]) -> list[str]:
+    """Accept legacy comma-separated settings and native text lists."""
+    value = old.get("destinations", [])
+    if isinstance(value, str):
+        return [s.strip() for s in value.split(",") if s.strip()]
+    return list(cast("list[str]", value))
 
 
 class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
-    """Share validation between setup and reconfiguration."""
+    """Commit only after the last step."""
+
+    _step: str
+    _old: Mapping[str, object]
+    _names: list[str]
+    _resolved: list[Station]
+    _options: dict[str, str]
+    _lines: set[str]
+    _selected: list[str]
 
     async def async_step_user(
-        self, user_input: dict[str, object] | None = None
+        self, user_input: Input | None = None
     ) -> ConfigFlowResult:
-        """Collect station preferences."""
-        return await self.form("user", user_input, {})
+        """Set up a new board."""
+        self._step = "user"
+        self._old = {}
+        return await self._route(user_input)
 
     async def async_step_reconfigure(
-        self, user_input: dict[str, object] | None = None
+        self, user_input: Input | None = None
     ) -> ConfigFlowResult:
-        """Collect station preferences."""
-        return await self.form(
-            "reconfigure", user_input, self._get_reconfigure_entry().data
+        """Edit an existing board without changing the sensor."""
+        self._step = "reconfigure"
+        self._old = self._get_reconfigure_entry().data
+        return await self._route(user_input)
+
+    def _form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id=self._step,
+            last_step=False,
+            errors=errors,
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "home", default=self._names[0]
+                    ): sel.TextSelector(),
+                    vol.Optional(
+                        "destinations", default=self._names[1:]
+                    ): sel.TextSelector({"multiple": True}),
+                }
+            ),
         )
 
-    async def form(
-        self,
-        step: str,
-        values: dict[str, object] | None,
-        old: Mapping[str, object],
-    ) -> ConfigFlowResult:
-        """Validate all stations before saving."""
-        errors = {}
-        if values is not None:
+    async def _route(self, values: Input | None) -> ConfigFlowResult:
+        source = values if values is not None else self._old
+        self._names = [
+            str(source.get("home", "")).strip(),
+            *(s.strip() for s in targets(source) if s.strip()),
+        ]
+        self._resolved = []
+        if values is None:
+            return self._form()
+        if len(self._names) > MAX_STATIONS:
+            return self._form({"destinations": "too_many"})
+        for i, name in enumerate(self._names):
+            if not name or len(name) > MAX_LENGTH:
+                return self._form(
+                    {"home" if not i else "destinations": "invalid"}
+                )
+        return await self._resolve()
+
+    def _known(self, name: str) -> Station | None:
+        if not self._old:
+            return None
+        cfg = cast("Settings", self._old)
+        for saved, stop in zip(
+            [self._old["home"], *targets(self._old)],
+            [cfg["origin"], *cfg["stops"]],
+            strict=False,
+        ):
+            if name in (saved, stop["id"]):
+                return stop
+        return None
+
+    async def _resolve(self) -> ConfigFlowResult:
+        client = client_for(self.hass)
+        while len(self._resolved) < len(self._names):
+            index = len(self._resolved)
+            field = "home" if not index else "destinations"
+            name = self._names[index]
             try:
-                return await self.validate_settings(step, values, old)
+                stop = self._known(name) or await station(client, name)
+            except StationChoiceError as exc:
+                if not exc.options:
+                    return self._form({field: "invalid"})
+                self._options = exc.options
+                return await self.async_step_choose()
             except ERRORS:
-                errors["base"] = "cannot_connect"
-            except LookupError as exc:
-                errors[str(exc.args[0])] = "invalid"
-            except InvalidLinesError:
-                errors["lines"] = "invalid_lines"
-        defaults = values or old
-        schema = vol.Schema(
-            {
-                vol.Required("home", default=defaults.get("home", "")): str,
-                vol.Optional(
-                    "destinations", default=defaults.get("destinations", "")
-                ): str,
-                vol.Required(
-                    "interval", default=defaults.get("interval", 90)
-                ): vol.All(vol.Coerce(int), vol.Range(min=60, max=900)),
-                vol.Optional("lines", default=defaults.get("lines", "")): str,
-            }
+                return self._form({"base": "cannot_connect"})
+            except LookupError:
+                return self._form({field: "invalid"})
+            if any(s["id"] == stop["id"] for s in self._resolved):
+                return self._form({field: "duplicate"})
+            self._resolved.append(stop)
+        origin = self._resolved[0]
+        same = (
+            self._old
+            and cast("Settings", self._old)["origin"]["id"] == origin["id"]
+        )
+        self._selected = (
+            list(cast("Settings", self._old)["filter"]) if same else []
+        )
+        try:
+            self._lines = await available_lines(client, origin)
+        except ERRORS:
+            self._lines = set()
+        return await self.async_step_filter()
+
+    async def async_step_choose(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Ask the user instead of guessing at similar names."""
+        index = len(self._resolved)
+        if user_input is not None:
+            sid = str(user_input["stop"])
+            if sid in self._options:
+                if any(s["id"] == sid for s in self._resolved):
+                    return self._form({"destinations": "duplicate"})
+                self._names[index] = self._options[sid]
+                self._resolved.append({"id": sid, "name": self._names[index]})
+                return await self._resolve()
+            return self._form()
+        choices: list[sel.SelectOptionDict] = [
+            {"value": key, "label": f"{label} · {key}"}
+            for key, label in self._options.items()
+        ]
+        choices.append({"value": "edit", "label": "↩ " + self._names[index]})
+        return self.async_show_form(
+            step_id="choose",
+            last_step=False,
+            description_placeholders={"query": self._names[index]},
+            data_schema=vol.Schema(
+                {
+                    vol.Required("stop"): sel.SelectSelector(
+                        {
+                            "options": choices,
+                            "mode": sel.SelectSelectorMode.DROPDOWN,
+                        }
+                    )
+                }
+            ),
+        )
+
+    async def async_step_filter(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Keep existing filters during outages."""
+        options = sorted(self._lines.union(self._selected))
+        errors = {}
+        if user_input is not None:
+            lines = cast("list[str]", user_input.get("lines", []))
+            if len(set(lines)) == len(lines) and set(lines) <= set(options):
+                return self._save(lines, user_input)
+            errors["lines"] = "invalid_lines"
+        schema: dict[object, object] = {}
+        if options:
+            schema[vol.Optional("lines", default=self._selected)] = (
+                sel.SelectSelector(
+                    {
+                        "options": options,
+                        "multiple": True,
+                        "mode": sel.SelectSelectorMode.DROPDOWN,
+                    }
+                )
+            )
+        schema[vol.Required("advanced", default={})] = section(
+            vol.Schema(
+                {
+                    vol.Required(
+                        "interval", default=self._old.get("interval", 90)
+                    ): sel.NumberSelector(
+                        {
+                            "min": 60,
+                            "max": 900,
+                            "step": 1,
+                            "unit_of_measurement": "s",
+                            "mode": sel.NumberSelectorMode.BOX,
+                        }
+                    )
+                }
+            ),
+            {"collapsed": True},
         )
         return self.async_show_form(
-            step_id=step, data_schema=schema, errors=errors
+            step_id="filter",
+            last_step=True,
+            errors=errors,
+            description_placeholders={
+                "station": self._resolved[0]["name"],
+                "count": str(len(self._lines)),
+            },
+            data_schema=vol.Schema(schema),
         )
 
-    async def validate_settings(
-        self, step: str, values: dict[str, object], old: Mapping[str, object]
-    ) -> ConfigFlowResult:
-        """Only commit a fully resolved board."""
-        data = {"destinations": "", "lines": "", **values}
-        start = str(data["home"]).strip()
-        names = [start, *split(str(data["destinations"]))]
-        lines = [line_key(s) for s in split(str(data["lines"]))]
-        if not start or len(start) > MAX_LENGTH:
-            msg = "home"
-            raise LookupError(msg)
-        if (
-            (str(data["destinations"]).strip() and len(names) == 1)
-            or len(names) > MAX_STATIONS
-            or any(len(n) > MAX_LENGTH for n in names)
-        ):
-            msg = "destinations"
-            raise LookupError(msg)
-        if (
-            len(set(lines)) != len(lines)
-            or len(str(data["lines"])) > MAX_LENGTH
-            or (str(data["lines"]).strip() and not lines)
-        ):
-            raise InvalidLinesError
-        data["filter"] = lines
-        if (
-            old
-            and all(
-                data[k] == old.get(k, "") for k in ("home", "destinations")
+    def _save(self, lines: list[str], values: Input) -> ConfigFlowResult:
+        advanced = cast("Input", values.get("advanced", {}))
+        interval = int(
+            cast(
+                "float",
+                advanced.get("interval", self._old.get("interval", 90)),
             )
-            and (not lines or data["lines"] == old.get("lines"))
-        ):
+        )
+        origin = self._resolved[0]
+        data = {
+            "home": self._names[0],
+            "destinations": self._names[1:],
+            "origin": origin,
+            "stops": self._resolved[1:],
+            "filter": lines,
+            "lines": ", ".join(lines),
+            "interval": interval,
+        }
+        if self._step == "reconfigure":
             return self.async_update_reload_and_abort(
-                self._get_reconfigure_entry(), data_updates=data
+                self._get_reconfigure_entry(), data=data, title=origin["name"]
             )
-        client = client_for(self.hass)
-        try:
-            home, *stops = await resolve(client, names)
-        except LookupError as exc:
-            field = "home" if exc.args[0] == start else "destinations"
-            raise LookupError(field) from exc
-        if lines and not await check_lines(client, home, lines):
-            raise InvalidLinesError
-        data.update(origin=home, stops=stops)
-        if step == "reconfigure":
-            return self.async_update_reload_and_abort(
-                self._get_reconfigure_entry(), data=data, title=home["name"]
-            )
-        return self.async_create_entry(title=home["name"], data=data)
+        return self.async_create_entry(title=origin["name"], data=data)

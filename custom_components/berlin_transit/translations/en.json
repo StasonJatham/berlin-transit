@@ -2,30 +2,65 @@
   "config": {
     "step": {
       "user": {
-        "title": "Berlin Transit",
-        "description": "Use names with station prefix or VBB IDs. Separate destinations and lines with commas. Lines only filter the departure board.",
+        "title": "Your route",
         "data": {
-          "home": "Home station",
-          "destinations": "Destinations (up to four)",
-          "lines": "Lines (optional)",
-          "interval": "Interval in seconds (60–900)"
+          "home": "Departure stop",
+          "destinations": "Destinations"
+        },
+        "data_description": {
+          "home": "Name or VBB ID, e.g. S Ostkreuz.",
+          "destinations": "Add up to four stops individually. Leave empty for departures only."
         }
       },
       "reconfigure": {
-        "title": "Berlin Transit",
-        "description": "Use names with station prefix or VBB IDs. Separate destinations and lines with commas. Lines only filter the departure board.",
+        "title": "Your route",
         "data": {
-          "home": "Home station",
-          "destinations": "Destinations (up to four)",
-          "lines": "Lines (optional)",
-          "interval": "Interval in seconds (60–900)"
+          "home": "Departure stop",
+          "destinations": "Destinations"
+        },
+        "data_description": {
+          "home": "Name or VBB ID, e.g. S Ostkreuz.",
+          "destinations": "Add up to four stops individually. Leave empty for departures only."
+        }
+      },
+      "choose": {
+        "title": "Choose a stop",
+        "description": "Which stop did you mean by “{query}”? Select ↩ to edit your search.",
+        "data": {
+          "stop": "Search results"
+        }
+      },
+      "filter": {
+        "title": "Departures from {station}",
+        "description": "{count} lines confirmed. Existing selections remain available if service data is missing.",
+        "data": {
+          "lines": "Lines"
+        },
+        "data_description": {
+          "lines": "Leave empty to show all lines. Only the departures board is filtered. Journeys still include transfers."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced settings",
+            "data": {
+              "interval": "Refresh interval"
+            },
+            "data_description": {
+              "interval": "60–900 seconds. Recommended interval is 90 seconds."
+            }
+          }
         }
       }
     },
     "error": {
-      "invalid": "Unknown, ambiguous or duplicate stop. Use its full name with prefix or VBB ID.",
+      "invalid": "Stop not found. Check the name or enter its nine-digit VBB ID.",
       "cannot_connect": "Timetable service unavailable.",
-      "invalid_lines": "Lines not confirmed at departure stop. Check or clear the filter."
+      "invalid_lines": "Lines not confirmed at departure stop. Check or clear the filter.",
+      "duplicate": "This stop is already used. Remove the duplicate.",
+      "too_many": "Choose up to four stops."
+    },
+    "abort": {
+      "reconfigure_successful": "Route saved."
     }
   }
 }

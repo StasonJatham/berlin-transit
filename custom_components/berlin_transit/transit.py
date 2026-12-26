@@ -152,6 +152,19 @@ def line_key(name: str) -> str:
     return "".join(name.upper().split())
 
 
+class StationChoiceError(LookupError):
+    """Provide suggestions without ever accepting a fuzzy match."""
+
+    def __init__(self, query: str, choices: list[tuple[str, str]]) -> None:
+        """Keep only valid stop identifiers."""
+        super().__init__(query)
+        self.options = {
+            sid: name
+            for sid, name in choices
+            if re.fullmatch(r"9[0-9]{8}", sid)
+        }
+
+
 async def station(client: Client, query: str) -> Station:
     """Resolve a station by ID or by name."""
     query = query.strip()
@@ -186,7 +199,12 @@ async def station(client: Client, query: str) -> Station:
             if s.get("type") == "HST"
             and (m := re.search(r"@L=(9[0-9]{8})@", text(s["id"])))
         ]
-    return match_station(query, choices)
+    try:
+        return match_station(query, choices)
+    except LookupError as exc:
+        if not choices:
+            raise
+        raise StationChoiceError(query, choices) from exc
 
 
 def messages(records: Iterable[Record]) -> list[str]:
@@ -548,7 +566,7 @@ async def board(
     }
 
 
-async def check_lines(client: Client, home: Station, lines: list[str]) -> bool:
+async def available_lines(client: Client, home: Station) -> set[str]:
     """Require positive evidence at this exact stop, even during outages."""
     try:
         stop = obj(
@@ -562,8 +580,8 @@ async def check_lines(client: Client, home: Station, lines: list[str]) -> bool:
     except ERRORS:
         available = set()
     if not available:
-        current = await board(client, home, lines=lines)
+        current = await board(client, home)
         available = {line_key(row["line"]) for row in current["rows"]}
         if not available:
             raise ClientError
-    return set(lines) <= available
+    return available

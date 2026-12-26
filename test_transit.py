@@ -23,17 +23,16 @@ from custom_components.berlin_transit.client import (
 )
 from custom_components.berlin_transit.config_flow import (
     BerlinTransitFlow,
-    resolve,
 )
 from custom_components.berlin_transit.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.berlin_transit.transit import (
     Station,
+    available_lines,
     backup,
     board,
     bvg_time,
-    check_lines,
     match_station,
     primary,
 )
@@ -143,17 +142,32 @@ async def test_backoff() -> None:
 @pytest.mark.asyncio
 async def test_interval() -> None:
     """HA rejects intervals outside the offered bounds."""
-    result = await BerlinTransitFlow().async_step_user()
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    with (
+        patch("custom_components.berlin_transit.config_flow.client_for"),
+        patch(
+            "custom_components.berlin_transit.config_flow.station",
+            return_value={"id": "900000002", "name": "Test"},
+        ),
+        patch(
+            "custom_components.berlin_transit.config_flow.available_lines",
+            return_value={"U5"},
+        ),
+    ):
+        result = await flow.async_step_user({"home": "Test"})
     schema = result["data_schema"]
     assert schema is not None
     for interval in (60, 90, 900):
         assert (
-            schema({"home": "Test", "interval": interval})["interval"]
+            schema({"advanced": {"interval": interval}})["advanced"][
+                "interval"
+            ]
             == interval
         )
     for interval in (59, 901):
         with pytest.raises(probatio.error.MultipleInvalid):
-            schema({"home": "Test", "interval": interval})
+            schema({"advanced": {"interval": interval}})["advanced"]
 
 
 def test_dst() -> None:
@@ -172,32 +186,62 @@ async def test_lookup_stops() -> None:
     """Do not spend more quota after an invalid station."""
     client = MagicMock(spec=Client)
     client.fetch.return_value = []
-    with pytest.raises(LookupError, match="Missing"):
-        await resolve(client, ["Missing", "Other"])
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    with patch(
+        "custom_components.berlin_transit.config_flow.client_for",
+        return_value=client,
+    ):
+        result = await flow.async_step_user(
+            {"home": "Missing", "destinations": ["Other"]}
+        )
+    assert result.get("errors") == {"home": "invalid"}
     client.fetch.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_interval_only() -> None:
-    """Existing stations need no new HTTP requests for interval changes."""
+    """Legacy names stay resolved and a missing line feed preserves filters."""
     flow = BerlinTransitFlow()
-    old = {"home": "A", "destinations": "B", "lines": "S1"}
+    flow.hass = MagicMock()
+    entry = MagicMock()
+    entry.data = {
+        "home": "A",
+        "destinations": "B, C",
+        "origin": {"name": "A", "id": "900000001"},
+        "stops": [
+            {"name": "B", "id": "900000002"},
+            {"name": "C", "id": "900000003"},
+        ],
+        "interval": 120,
+        "filter": ["S1"],
+    }
     with (
-        patch.object(flow, "_get_reconfigure_entry"),
+        patch.object(flow, "_get_reconfigure_entry", return_value=entry),
+        patch(
+            "custom_components.berlin_transit.config_flow.available_lines",
+            side_effect=ClientError,
+        ),
+        patch("custom_components.berlin_transit.config_flow.client_for"),
         patch.object(flow, "async_update_reload_and_abort") as save,
     ):
-        await flow.form(
-            "reconfigure",
-            {"home": "A", "destinations": "B", "interval": 120},
-            old,
+        result = await flow.async_step_reconfigure()
+        assert result["data_schema"] is not None
+        inputs = result["data_schema"]({})
+        assert inputs == {"home": "A", "destinations": ["B", "C"]}
+        lines = await flow.async_step_reconfigure(inputs)
+        assert lines["step_id"] == "filter"
+        assert lines["data_schema"] is not None
+        assert lines["data_schema"]({})["lines"] == ["S1"]
+        save.assert_not_called()
+        interval = 180
+        await flow.async_step_filter(
+            {"lines": ["S1"], "advanced": {"interval": interval}}
         )
-        assert save.call_args.kwargs["data_updates"] == {
-            "home": "A",
-            "destinations": "B",
-            "interval": 120,
-            "lines": "",
-            "filter": [],
-        }
+        saved = save.call_args.kwargs["data"]
+        assert saved["interval"] == interval
+        assert saved["filter"] == ["S1"]
+        assert saved["stops"] == entry.data["stops"]
 
 
 @pytest.mark.asyncio
@@ -376,18 +420,23 @@ async def test_lines_at_stop() -> None:
         **stop,
         "lines": [{"name": n} for n in ("S 3", "M10", "U5", "200", "61")],
     }
-    assert await check_lines(client, stop, ["S3", "M10", "61", "200", "U5"])
-    assert not await check_lines(client, stop, ["S3", "S999"])
+    assert await available_lines(client, stop) == {
+        "S3",
+        "M10",
+        "61",
+        "200",
+        "U5",
+    }
 
 
 @pytest.mark.asyncio
 async def test_reject_invalid_change() -> None:
-    """Reject impossible filters on an unchanged station before writing."""
+    """Explicitly choose fuzzy stops and never commit invented services."""
     flow = BerlinTransitFlow()
     flow.hass = MagicMock()
     client = MagicMock(spec=Client)
     client.fetch.side_effect = [
-        [{"type": "stop", "name": "A", "id": "900000002"}],
+        [{"type": "stop", "name": "S Test", "id": "900000002"}],
         {"id": "900000002", "lines": [{"name": "U5"}]},
     ]
     with (
@@ -395,13 +444,38 @@ async def test_reject_invalid_change() -> None:
             "custom_components.berlin_transit.config_flow.client_for",
             return_value=client,
         ),
-        patch.object(flow, "async_update_reload_and_abort") as save,
-        patch.object(flow, "async_show_form") as form,
+        patch.object(flow, "async_create_entry") as save,
     ):
-        await flow.form(
-            "reconfigure",
-            {"home": "A", "lines": "S99"},
-            {"home": "A", "lines": "U5"},
-        )
-        assert form.call_args.kwargs["errors"] == {"lines": "invalid_lines"}
+        first = await flow.async_step_user({"home": "Tes"})
+        assert first["step_id"] == "choose"
+        lines = await flow.async_step_choose({"stop": "900000002"})
+        assert lines["step_id"] == "filter"
+        error = await flow.async_step_filter({"lines": ["S99"]})
+        assert error.get("errors") == {"lines": "invalid_lines"}
         save.assert_not_called()
+        await flow.async_step_filter({"lines": ["U5"]})
+        assert save.call_args.kwargs["data"]["home"] == "S Test"
+
+
+@pytest.mark.asyncio
+async def test_destination_errors() -> None:
+    """Detect duplicate identifiers and excessive stops before writing."""
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    client = MagicMock(spec=Client)
+    client.fetch.return_value = [
+        {"type": "stop", "name": "S Test", "id": "900000002"}
+    ]
+    with patch(
+        "custom_components.berlin_transit.config_flow.client_for",
+        return_value=client,
+    ):
+        many = await flow.async_step_user(
+            {"home": "A", "destinations": ["a"] * 5}
+        )
+        assert many.get("errors") == {"destinations": "too_many"}
+        client.fetch.assert_not_called()
+        duplicate = await flow.async_step_user(
+            {"home": "Test", "destinations": ["S Test"]}
+        )
+        assert duplicate.get("errors") == {"destinations": "duplicate"}

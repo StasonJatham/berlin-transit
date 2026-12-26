@@ -2,30 +2,65 @@
   "config": {
     "step": {
       "user": {
-        "title": "Berlin Transit",
-        "description": "Bahnhof mit Präfix (z. B. S Ostkreuz) oder VBB-ID. Ziele und Linien mit Komma trennen. Der Linienfilter gilt nur für die Abfahrtstafel.",
+        "title": "Deine Strecke",
         "data": {
-          "home": "Heimatbahnhof",
-          "destinations": "Ziele (bis zu vier)",
-          "lines": "Linien (optional)",
-          "interval": "Intervall in Sekunden (60–900)"
+          "home": "Starthaltestelle",
+          "destinations": "Ziele"
+        },
+        "data_description": {
+          "home": "Name oder VBB-ID, z. B. S Ostkreuz.",
+          "destinations": "Bis zu vier Ziele einzeln hinzufügen. Leer lassen für die reine Abfahrtstafel."
         }
       },
       "reconfigure": {
-        "title": "Berlin Transit",
-        "description": "Bahnhof mit Präfix (z. B. S Ostkreuz) oder VBB-ID. Ziele und Linien mit Komma trennen. Der Linienfilter gilt nur für die Abfahrtstafel.",
+        "title": "Deine Strecke",
         "data": {
-          "home": "Heimatbahnhof",
-          "destinations": "Ziele (bis zu vier)",
-          "lines": "Linien (optional)",
-          "interval": "Intervall in Sekunden (60–900)"
+          "home": "Starthaltestelle",
+          "destinations": "Ziele"
+        },
+        "data_description": {
+          "home": "Name oder VBB-ID, z. B. S Ostkreuz.",
+          "destinations": "Bis zu vier Ziele einzeln hinzufügen. Leer lassen für die reine Abfahrtstafel."
+        }
+      },
+      "choose": {
+        "title": "Haltestelle auswählen",
+        "description": "Welche Haltestelle meinst du mit „{query}“? Mit ↩ kannst du die Eingabe ändern.",
+        "data": {
+          "stop": "Suchergebnisse"
+        }
+      },
+      "filter": {
+        "title": "Abfahrten ab {station}",
+        "description": "{count} Linien bestätigt. Bei fehlenden Fahrplandaten bleibt die bisherige Auswahl verfügbar.",
+        "data": {
+          "lines": "Linien"
+        },
+        "data_description": {
+          "lines": "Leer lassen für alle Linien. Der Filter gilt nur für die Abfahrtstafel, auch Umstiege bleiben sichtbar."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Erweiterte Einstellungen",
+            "data": {
+              "interval": "Aktualisierungsintervall"
+            },
+            "data_description": {
+              "interval": "60–900 Sekunden. Empfohlen sind 90 Sekunden."
+            }
+          }
         }
       }
     },
     "error": {
-      "invalid": "Haltestelle unbekannt, mehrdeutig oder doppelt. Genauen Namen mit Präfix oder VBB-ID verwenden.",
+      "invalid": "Haltestelle nicht gefunden. Prüfe den Namen oder nutze die neunstellige VBB-ID.",
       "cannot_connect": "Keine Verbindung zur Fahrplanauskunft.",
-      "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen."
+      "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen.",
+      "duplicate": "Diese Haltestelle ist bereits Start oder Ziel. Entferne den doppelten Eintrag.",
+      "too_many": "Bitte höchstens vier Ziele hinzufügen."
+    },
+    "abort": {
+      "reconfigure_successful": "Strecke gespeichert."
     }
   }
 }
