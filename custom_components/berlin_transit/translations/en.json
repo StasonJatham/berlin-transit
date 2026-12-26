@@ -32,12 +32,35 @@
       },
       "filter": {
         "title": "Departures from {station}",
-        "description": "{count} lines confirmed. Existing selections remain available if service data is missing.",
+        "description": "{count} lines confirmed at this stop.",
         "data": {
           "lines": "Lines"
         },
         "data_description": {
           "lines": "Leave empty to show all lines. Only the departures board is filtered. Journeys still include transfers."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced settings",
+            "data": {
+              "interval": "Refresh interval"
+            },
+            "data_description": {
+              "interval": "60–900 seconds. Recommended interval is 90 seconds."
+            }
+          }
+        }
+      },
+      "limited": {
+        "title": "Departures from {station}",
+        "description": "Line directory unavailable. Found {count} lines in departures. Some may be missing. Saved lines remain available for the same stop.",
+        "data": {
+          "lines": "Lines",
+          "retry": "Reload lines"
+        },
+        "data_description": {
+          "lines": "Leave empty to show all lines. Only the departures board is filtered. Journeys still include transfers.",
+          "retry": "Enable and press OK to retry without saving. Disable to save."
         },
         "sections": {
           "advanced": {
@@ -57,7 +80,9 @@
       "cannot_connect": "Timetable service unavailable.",
       "invalid_lines": "Lines not confirmed at departure stop. Check or clear the filter.",
       "duplicate": "This stop is already used. Remove the duplicate.",
-      "too_many": "Choose up to four stops."
+      "too_many": "Choose up to four stops.",
+      "invalid_interval": "Enter a whole number between 60 and 900 seconds for the refresh interval.",
+      "choose_stop": "Please select a stop."
     },
     "abort": {
       "reconfigure_successful": "Route saved."
@@ -74,7 +99,7 @@
       },
       "filter": {
         "title": "Departures from {station}",
-        "description": "{count} lines confirmed. Existing selections remain available if service data is missing.",
+        "description": "{count} lines confirmed at this stop.",
         "data": {
           "lines": "Lines"
         },
@@ -105,6 +130,29 @@
           "destinations": "Tap an existing destination to edit. Up to four stops.",
           "settings": "Changing the departure stop opens line selection automatically."
         }
+      },
+      "limited": {
+        "title": "Departures from {station}",
+        "description": "Line directory unavailable. Found {count} lines in departures. Some may be missing. Saved lines remain available for the same stop.",
+        "data": {
+          "lines": "Lines",
+          "retry": "Reload lines"
+        },
+        "data_description": {
+          "lines": "Leave empty to show all lines. Only the departures board is filtered. Journeys still include transfers.",
+          "retry": "Enable and press OK to retry without saving. Disable to save."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced settings",
+            "data": {
+              "interval": "Refresh interval"
+            },
+            "data_description": {
+              "interval": "60–900 seconds. Recommended interval is 90 seconds."
+            }
+          }
+        }
       }
     },
     "error": {
@@ -112,7 +160,9 @@
       "cannot_connect": "Timetable service unavailable.",
       "invalid_lines": "Lines not confirmed at departure stop. Check or clear the filter.",
       "duplicate": "This stop is already used. Remove the duplicate.",
-      "too_many": "Choose up to four stops."
+      "too_many": "Choose up to four stops.",
+      "invalid_interval": "Enter a whole number between 60 and 900 seconds for the refresh interval.",
+      "choose_stop": "Please select a stop."
     },
     "abort": {
       "changed": "Route changed elsewhere. Reopen settings."

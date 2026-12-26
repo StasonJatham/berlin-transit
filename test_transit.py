@@ -155,7 +155,7 @@ async def test_interval() -> None:
         ),
         patch(
             "custom_components.berlin_transit.config_flow.available_lines",
-            return_value={"U5"},
+            return_value=({"U5"}, True),
         ),
     ):
         result = await flow.async_step_user({"home": "Test"})
@@ -168,9 +168,10 @@ async def test_interval() -> None:
             ]
             == interval
         )
-    for interval in (59, 901):
-        with pytest.raises(probatio.error.MultipleInvalid):
-            schema({"advanced": {"interval": interval}})["advanced"]
+    for bad_value in (59, 901, 90.5):
+        values = schema({"advanced": {"interval": bad_value}})
+        error = await flow.async_step_filter(values)
+        assert error.get("errors") == {"base": "invalid_interval"}
 
 
 def test_dst() -> None:
@@ -233,7 +234,7 @@ async def test_interval_only() -> None:
         inputs = result["data_schema"]({})
         assert inputs == {"home": "A", "destinations": ["B", "C"]}
         lines = await flow.async_step_reconfigure(inputs)
-        assert lines["step_id"] == "filter"
+        assert lines["step_id"] == "limited"
         assert lines["data_schema"] is not None
         assert lines["data_schema"]({})["lines"] == ["S1"]
         fields = probatio.to_field_list(
@@ -426,9 +427,14 @@ async def test_lines_at_stop() -> None:
     stop: Station = {"id": "900000002", "name": "Test"}
     client.fetch.return_value = {
         **stop,
-        "lines": [{"name": n} for n in ("S 3", "M10", "U5", "200", "61")],
+        "lines": [
+            {"name": n} for n in ("", "S 3", "S3", "M10", "U5", "200", "61")
+        ],
     }
-    assert await available_lines(client, stop) == {
+    lines, complete = await available_lines(client, stop)
+    assert complete
+    client.fetch.assert_awaited_once()
+    assert lines == {
         "S3",
         "M10",
         "61",
@@ -482,6 +488,11 @@ async def test_destination_errors() -> None:
             {"home": "A", "destinations": ["a"] * 5}
         )
         assert many.get("errors") == {"destinations": "too_many"}
+        client.fetch.assert_not_called()
+        alias = await flow.async_step_user(
+            {"home": "S Test", "destinations": ["S Test Bhf (Berlin)"]}
+        )
+        assert alias.get("errors") == {"destinations": "duplicate"}
         client.fetch.assert_not_called()
         duplicate = await flow.async_step_user(
             {"home": "Test", "destinations": ["S Test"]}
@@ -555,3 +566,85 @@ async def test_quick_edit() -> None:
         assert data["destinations"] == ["C"]
         assert data["filter"] == ["S3"]
         assert data["interval"] == entry.data["interval"]
+
+
+@pytest.mark.asyncio
+async def test_late_lines() -> None:
+    """Discover services beyond the display limit in both provider formats."""
+    client = MagicMock(spec=Client)
+    stop: Station = {"id": "900120003", "name": "Test"}
+    names = ["S5"] * 12 + ["S3"]
+    client.fetch.side_effect = [
+        ClientError,
+        {"departures": [{"line": {"name": n}} for n in names]},
+        ClientError,
+        {"departures": []},
+        [{"elements": [{"service": {"name": n}} for n in names]}],
+    ]
+    for _ in range(2):
+        assert await available_lines(client, stop) == ({"S3", "S5"}, False)
+
+
+@pytest.mark.asyncio
+async def test_retry_without_saving() -> None:
+    """No silent commit on outage, preserve the interval during recovery."""
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    client = MagicMock(spec=Client)
+    client.fetch.side_effect = [
+        [{"type": "stop", "name": "S Test Bhf (Berlin)", "id": "900000002"}],
+        ClientError,
+        ClientError,
+        ClientError,
+        {"id": "900000002", "lines": [{"name": "S3"}]},
+    ]
+    with (
+        patch(
+            "custom_components.berlin_transit.config_flow.client_for",
+            return_value=client,
+        ),
+        patch.object(flow, "async_create_entry") as save,
+    ):
+        first = await flow.async_step_user({"home": "S Test"})
+        assert first["step_id"] == "limited"
+        assert first["data_schema"] is not None
+        values = first["data_schema"]({"advanced": {"interval": 120}})
+        assert values["retry"]
+        loaded = await flow.async_step_limited(values)
+        save.assert_not_called()
+        assert loaded["step_id"] == "filter"
+        assert loaded["data_schema"] is not None
+        await flow.async_step_filter(loaded["data_schema"]({"lines": ["S3"]}))
+        assert (
+            save.call_args.kwargs["data"]["interval"]
+            == values["advanced"]["interval"]
+        )
+        assert save.call_args.kwargs["data"]["filter"] == ["S3"]
+
+
+@pytest.mark.asyncio
+async def test_choice_labels() -> None:
+    """Only show station IDs for ambiguous labels."""
+    flow = BerlinTransitFlow()
+    flow.hass = MagicMock()
+    client = MagicMock(spec=Client)
+    client.fetch.return_value = [
+        {"type": "stop", "name": name, "id": str(900000001 + i)}
+        for i, name in enumerate(("West", "West", "Ost"))
+    ]
+    with patch(
+        "custom_components.berlin_transit.config_flow.client_for",
+        return_value=client,
+    ):
+        result = await flow.async_step_user({"home": "Test"})
+        assert result["data_schema"] is not None
+        fields = probatio.to_field_list(
+            result["data_schema"], custom_serializer=custom_serializer
+        )
+        assert isinstance(fields, list)
+        choices = fields[0]["selector"]["select"]["options"]
+        assert [x["label"] for x in choices[:3]] == [
+            "West · 900000001",
+            "West · 900000002",
+            "Ost",
+        ]

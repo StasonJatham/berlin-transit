@@ -1,6 +1,7 @@
 # Copyright 2026 StasonJatham
 """Native route, station choice and departure filter forms."""
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
@@ -22,6 +23,7 @@ from .transit import (
     StationChoiceError,
     available_lines,
     station,
+    station_name,
 )
 
 if TYPE_CHECKING:
@@ -34,6 +36,8 @@ else:
 
 MAX_STATIONS = 5
 MAX_LENGTH = 120
+MIN_SECONDS = 60
+MAX_SECONDS = 900
 type Input = dict[str, object]
 
 
@@ -54,6 +58,8 @@ class RouteForms(ConfigEntryBaseFlow):
     _resolved: list[Station]
     _options: dict[str, str]
     _lines: set[str]
+    _interval: float
+    _catalog: bool
     _selected: list[str]
 
     _quick: bool = False
@@ -100,6 +106,8 @@ class RouteForms(ConfigEntryBaseFlow):
                 return self._form(
                     {"home" if not i else "destinations": "invalid"}
                 )
+        if len(set(map(station_name, self._names))) != len(self._names):
+            return self._form({"destinations": "duplicate"})
         return await self._resolve()
 
     def _known(self, name: str) -> Station | None:
@@ -148,11 +156,23 @@ class RouteForms(ConfigEntryBaseFlow):
         )
         if same and self._quick:
             return self._save(self._selected, {})
-        try:
-            self._lines = await available_lines(client_for(self.hass), origin)
-        except ERRORS:
-            self._lines = set()
+        self._interval = float(cast("int", self._old.get("interval", 90)))
+        self._lines = set()
+        await self._load_lines()
         return await self.async_step_filter()
+
+    async def _load_lines(self) -> None:
+        try:
+            found, self._catalog = await available_lines(
+                client_for(self.hass), self._resolved[0]
+            )
+        except ERRORS:
+            self._catalog = False
+        else:
+            if self._catalog:
+                self._lines = found
+            else:
+                self._lines.update(found)
 
     async def async_step_choose(
         self, user_input: Input | None = None
@@ -161,6 +181,8 @@ class RouteForms(ConfigEntryBaseFlow):
         index = len(self._resolved)
         if user_input is not None:
             sid = str(user_input["stop"])
+            if not user_input.get("stop"):
+                return self._choices({"stop": "choose_stop"})
             if sid in self._options:
                 if any(s["id"] == sid for s in self._resolved):
                     return self._form({"destinations": "duplicate"})
@@ -168,18 +190,29 @@ class RouteForms(ConfigEntryBaseFlow):
                 self._resolved.append({"id": sid, "name": self._names[index]})
                 return await self._resolve()
             return self._form()
+        return self._choices({})
+
+    def _choices(self, errors: dict[str, str]) -> ConfigFlowResult:
+        index = len(self._resolved)
+        counts = Counter(name.casefold() for name in self._options.values())
         choices: list[sel.SelectOptionDict] = [
-            {"value": key, "label": f"{label} · {key}"}
+            {
+                "value": key,
+                "label": f"{label} · {key}"
+                if counts[label.casefold()] > 1
+                else label,
+            }
             for key, label in self._options.items()
         ]
         choices.append({"value": "edit", "label": "↩ " + self._names[index]})
         return self.async_show_form(
             step_id="choose",
+            errors=errors,
             last_step=False,
             description_placeholders={"query": self._names[index]},
             data_schema=vol.Schema(
                 {
-                    vol.Required("stop"): sel.SelectSelector(
+                    vol.Optional("stop"): sel.SelectSelector(
                         {
                             "options": choices,
                             "mode": sel.SelectSelectorMode.DROPDOWN,
@@ -193,13 +226,28 @@ class RouteForms(ConfigEntryBaseFlow):
         self, user_input: Input | None = None
     ) -> ConfigFlowResult:
         """Keep existing filters during outages."""
-        options = sorted(self._lines.union(self._selected))
         errors = {}
         if user_input is not None:
             lines = cast("list[str]", user_input.get("lines", []))
-            if len(set(lines)) == len(lines) and set(lines) <= set(options):
-                return self._save(lines, user_input)
-            errors["lines"] = "invalid_lines"
+            advanced = cast("Input", user_input.get("advanced", {}))
+            value = cast("float", advanced.get("interval", self._interval))
+            if len(set(lines)) != len(lines) or not set(
+                lines
+            ) <= self._lines.union(self._selected):
+                errors["lines"] = "invalid_lines"
+            else:
+                self._selected = lines
+                if (
+                    not MIN_SECONDS <= value <= MAX_SECONDS
+                    or not float(value).is_integer()
+                ):
+                    errors["base"] = "invalid_interval"
+                else:
+                    self._interval = value
+                    if not user_input.get("retry"):
+                        return self._save(lines, user_input)
+                    await self._load_lines()
+        options = sorted(self._lines.union(self._selected))
         schema: dict[object, object] = {}
         if options:
             schema[vol.Optional("lines", default=self._selected)] = (
@@ -211,7 +259,11 @@ class RouteForms(ConfigEntryBaseFlow):
                     }
                 )
             )
-        interval = self._old.get("interval", 90)
+        if not self._catalog:
+            schema[vol.Optional("retry", default=not options)] = (
+                sel.BooleanSelector()
+            )
+        interval = self._interval
         schema[vol.Required("advanced", default={"interval": interval})] = (
             section(
                 vol.Schema(
@@ -220,8 +272,6 @@ class RouteForms(ConfigEntryBaseFlow):
                             "interval", default=interval
                         ): sel.NumberSelector(
                             {
-                                "min": 60,
-                                "max": 900,
                                 "step": 1,
                                 "unit_of_measurement": "s",
                                 "mode": sel.NumberSelectorMode.BOX,
@@ -229,11 +279,11 @@ class RouteForms(ConfigEntryBaseFlow):
                         )
                     }
                 ),
-                {"collapsed": True},
+                {"collapsed": "base" not in errors},
             )
         )
         return self.async_show_form(
-            step_id="filter",
+            step_id="filter" if self._catalog else "limited",
             last_step=True,
             errors=errors,
             description_placeholders={
@@ -242,6 +292,12 @@ class RouteForms(ConfigEntryBaseFlow):
             },
             data_schema=vol.Schema(schema),
         )
+
+    async def async_step_limited(
+        self, user_input: Input | None = None
+    ) -> ConfigFlowResult:
+        """Retry through the same provider budget or accept partial choices."""
+        return await self.async_step_filter(user_input)
 
     def _save(self, lines: list[str], values: Input) -> ConfigFlowResult:
         advanced = cast("Input", values.get("advanced", {}))

@@ -123,8 +123,9 @@ def number(value: object) -> int | None:
 
 
 def station_name(name: str) -> str:
-    """Allow only whitespace, case and optional Berlin suffix differences."""
-    return " ".join(name.casefold().split()).removesuffix(" (berlin)")
+    """Ignore common suffixes, preserving platform and directional names."""
+    clean = " ".join(name.casefold().split()).removesuffix(" (berlin)")
+    return re.sub(r" (?:bhf\.?|bahnhof)$", "", clean)
 
 
 def match_station(query: str, choices: list[tuple[str, str]]) -> Station:
@@ -333,7 +334,9 @@ def primary(
         for d in items(data["departures"]):
             if not d.get("line"):
                 continue
-            line = text(obj(d["line"])["name"])
+            line = service_name(d["line"])
+            if not line:
+                continue
             if lines and line_key(line) not in lines:
                 continue
             rows.append(
@@ -424,7 +427,9 @@ def backup(
     )
     for entry in entries:
         service = obj(entry["service"]) if not dest else {}
-        line = "" if dest else text(service["name"])
+        line = "" if dest else service_name(service)
+        if not dest and not line:
+            continue
         if not dest and lines and line_key(line) not in lines:
             continue
         summary = obj(entry["summary"]) if dest else entry
@@ -481,6 +486,41 @@ def backup(
     return rows
 
 
+def service_name(value: object) -> str:
+    """Skip broken services without hiding other lines."""
+    if not isinstance(value, dict):
+        return ""
+    name = obj(value).get("name")
+    return (
+        name.strip() if isinstance(name, str) and len(name) <= MAX_TEXT else ""
+    )
+
+
+async def departures(
+    client: Client, home: Station, source: str, lines: Sequence[str] = ()
+) -> object:
+    """Reuse the normal station requests before dashboard truncation."""
+    if source == "VBB":
+        return await client.fetch(
+            VBB,
+            "stops/" + home["id"] + "/departures",
+            tram="false"
+            if lines and all(re.fullmatch(r"S[0-9]+", line) for line in lines)
+            else "true",
+            duration=60,
+            results=100,
+            pretty="false",
+            remarks="true",
+        )
+    return await client.fetch(
+        BVG,
+        "connection-search/v1/departureBoard",
+        lang="de",
+        locationName=home["name"],
+        maxJourneys=60,
+    )
+
+
 async def board(
     client: Client,
     home: Station,
@@ -505,20 +545,7 @@ async def board(
                         },
                     )
                     if dest
-                    else await client.fetch(
-                        VBB,
-                        "stops/" + home["id"] + "/departures",
-                        tram="false"
-                        if lines
-                        and all(
-                            re.fullmatch(r"S[0-9]+", line) for line in lines
-                        )
-                        else "true",
-                        duration=60,
-                        results=100,
-                        pretty="false",
-                        remarks="true",
-                    )
+                    else await departures(client, home, source, lines)
                 )
                 selected = primary(raw, dest, lines)
             else:
@@ -534,13 +561,7 @@ async def board(
                         products=127,
                     )
                     if dest
-                    else await client.fetch(
-                        BVG,
-                        root + "departureBoard",
-                        lang="de",
-                        locationName=home["name"],
-                        maxJourneys=60,
-                    )
+                    else await departures(client, home, source)
                 )
                 selected = backup(raw, dest, lines)
             selected.sort(
@@ -566,22 +587,45 @@ async def board(
     }
 
 
-async def available_lines(client: Client, home: Station) -> set[str]:
-    """Require positive evidence at this exact stop, even during outages."""
+def service_names(values: object) -> set[str]:
+    """Collect valid names even when a sibling entry is empty."""
+    if not isinstance(values, list):
+        return set()
+    return {
+        line_key(name)
+        for v in cast("list[object]", values)
+        if (name := service_name(v))
+    }
+
+
+async def available_lines(
+    client: Client, home: Station
+) -> tuple[set[str], bool]:
+    """Return station metadata or clearly marked departure-based choices."""
     try:
         stop = obj(
             await client.fetch(VBB, "stops/" + home["id"], linesOfStops="true")
         )
-        if stop["id"] != home["id"]:
-            raise ValueError
-        available = {
-            line_key(text(line["name"])) for line in items(stop["lines"])
-        }
+        if stop["id"] == home["id"] and (
+            lines := service_names(stop.get("lines"))
+        ):
+            return lines, True
     except ERRORS:
-        available = set()
-    if not available:
-        current = await board(client, home)
-        available = {line_key(row["line"]) for row in current["rows"]}
-        if not available:
-            raise ClientError
-    return available
+        _LOG.debug("Station line lookup unavailable")
+    for source in ("VBB", "BVG"):
+        try:
+            raw = await departures(client, home, source)
+            services = (
+                [r.get("line") for r in items(obj(raw)["departures"])]
+                if source == "VBB"
+                else [
+                    r.get("service")
+                    for day in items(raw)
+                    for r in items(day["elements"])
+                ]
+            )
+            if lines := service_names(services):
+                return lines, False
+        except ERRORS:
+            _LOG.debug("%s departure lookup unavailable", source)
+    return set(), False

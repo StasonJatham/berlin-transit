@@ -32,12 +32,35 @@
       },
       "filter": {
         "title": "Abfahrten ab {station}",
-        "description": "{count} Linien bestätigt. Bei fehlenden Fahrplandaten bleibt die bisherige Auswahl verfügbar.",
+        "description": "{count} Linien am Start bestätigt.",
         "data": {
           "lines": "Linien"
         },
         "data_description": {
           "lines": "Leer lassen für alle Linien. Der Filter gilt nur für die Abfahrtstafel, auch Umstiege bleiben sichtbar."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Erweiterte Einstellungen",
+            "data": {
+              "interval": "Aktualisierungsintervall"
+            },
+            "data_description": {
+              "interval": "60–900 Sekunden. Empfohlen sind 90 Sekunden."
+            }
+          }
+        }
+      },
+      "limited": {
+        "title": "Abfahrten ab {station}",
+        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten erkannt. Die Liste kann unvollständig sein. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
+        "data": {
+          "lines": "Linien",
+          "retry": "Linien erneut laden"
+        },
+        "data_description": {
+          "lines": "Leer lassen für alle Linien. Der Filter gilt nur für die Abfahrtstafel, auch Umstiege bleiben sichtbar.",
+          "retry": "Einschalten und OK antippen, um die Suche ohne Speichern zu wiederholen. Zum Speichern ausschalten."
         },
         "sections": {
           "advanced": {
@@ -57,7 +80,9 @@
       "cannot_connect": "Keine Verbindung zur Fahrplanauskunft.",
       "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen.",
       "duplicate": "Diese Haltestelle ist bereits Start oder Ziel. Entferne den doppelten Eintrag.",
-      "too_many": "Bitte höchstens vier Ziele hinzufügen."
+      "too_many": "Bitte höchstens vier Ziele hinzufügen.",
+      "invalid_interval": "Bitte für das Aktualisierungsintervall eine ganze Zahl zwischen 60 und 900 Sekunden eingeben.",
+      "choose_stop": "Bitte eine Haltestelle auswählen."
     },
     "abort": {
       "reconfigure_successful": "Strecke gespeichert."
@@ -74,7 +99,7 @@
       },
       "filter": {
         "title": "Abfahrten ab {station}",
-        "description": "{count} Linien bestätigt. Bei fehlenden Fahrplandaten bleibt die bisherige Auswahl verfügbar.",
+        "description": "{count} Linien am Start bestätigt.",
         "data": {
           "lines": "Linien"
         },
@@ -105,6 +130,29 @@
           "destinations": "Zum Ändern direkt ins Ziel tippen. Maximal vier Ziele.",
           "settings": "Bei einem neuen Start erscheint die Linienauswahl automatisch."
         }
+      },
+      "limited": {
+        "title": "Abfahrten ab {station}",
+        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten erkannt. Die Liste kann unvollständig sein. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
+        "data": {
+          "lines": "Linien",
+          "retry": "Linien erneut laden"
+        },
+        "data_description": {
+          "lines": "Leer lassen für alle Linien. Der Filter gilt nur für die Abfahrtstafel, auch Umstiege bleiben sichtbar.",
+          "retry": "Einschalten und OK antippen, um die Suche ohne Speichern zu wiederholen. Zum Speichern ausschalten."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Erweiterte Einstellungen",
+            "data": {
+              "interval": "Aktualisierungsintervall"
+            },
+            "data_description": {
+              "interval": "60–900 Sekunden. Empfohlen sind 90 Sekunden."
+            }
+          }
+        }
       }
     },
     "error": {
@@ -112,7 +160,9 @@
       "cannot_connect": "Keine Verbindung zur Fahrplanauskunft.",
       "invalid_lines": "Linien am Start nicht eindeutig bestätigt. Filter prüfen oder leer lassen.",
       "duplicate": "Diese Haltestelle ist bereits Start oder Ziel. Entferne den doppelten Eintrag.",
-      "too_many": "Bitte höchstens vier Ziele hinzufügen."
+      "too_many": "Bitte höchstens vier Ziele hinzufügen.",
+      "invalid_interval": "Bitte für das Aktualisierungsintervall eine ganze Zahl zwischen 60 und 900 Sekunden eingeben.",
+      "choose_stop": "Bitte eine Haltestelle auswählen."
     },
     "abort": {
       "changed": "Strecke wurde inzwischen geändert. Bitte erneut öffnen."
