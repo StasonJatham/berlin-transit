@@ -32,6 +32,8 @@ Unter **Einstellungen → Geräte & Dienste → Berlin Transit → Neu konfiguri
 
 Bei HTTP 429, 503 oder Verbindungsfehlern pausiert der betroffene Dienst für 2, 4, 8, 16 und schließlich 30 Minuten. Eine längere Retry-After-Vorgabe hat Vorrang. Die nächste reguläre Abfrage nach der Pause probiert es erneut. Erfolg setzt den Backoff zurück. Die Sperrzeiten sind flüchtig. Bei erschöpftem Budget greift die andere Quelle oder die Anzeige meldet fehlende Daten.
 
+Pro Anbieter läuft höchstens eine Anfrage gleichzeitig. Bei ausschließlicher Auswahl numerischer S-Bahn-Linien (z. B. S3) fordert die Abfahrtstafel keine Straßenbahnen an. Die Routensuche bleibt ungefiltert. Für die Messung der HTTP-Dauer inklusive Verarbeitung der Antwort können die Debug-Protokolle der Integration aktiviert werden. Stationen und Antwortinhalte werden dabei nicht ausgegeben.
+
 ## Aktualisierungen
 
 Stabile GitHub-Releases erscheinen über die Update-Entität des Marketplace. Optional nur diese Integration automatisch installieren (Entitäts-ID prüfen). Neue Python-Versionen benötigen in der Regel einen Neustart von Home Assistant. Die Automation löst keinen Neustart aus.

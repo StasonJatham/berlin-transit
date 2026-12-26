@@ -2,14 +2,13 @@
 """Bounded, per-instance HTTP budgets shared by discovery and polling."""
 
 import asyncio
-import json
 import logging
 from collections import deque
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from time import monotonic, time
-from typing import Final, cast
+from typing import Final
 
 from aiohttp import (
     ClientConnectionError,
@@ -20,6 +19,7 @@ from aiohttp import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.hass_dict import HassKey
+from homeassistant.util.json import json_loads
 
 VBB: Final = "https://v6.vbb.transport.rest/"
 BVG: Final = "https://www.bvg.de/"
@@ -81,7 +81,7 @@ class Budget:
             if len(data) > MAX_BYTES:
                 msg = "Response size limit exceeded"
                 raise ValueError(msg)
-        return cast("object", json.loads(data))
+        return json_loads(data)
 
 
 class Client:
@@ -97,6 +97,7 @@ class Client:
         budget = self.budgets[base]
         async with budget.lock:
             budget.reserve()
+            started = monotonic()
             try:
                 async with asyncio.timeout(9):
                     async with self.session.get(
@@ -105,7 +106,15 @@ class Client:
                         allow_redirects=False,
                         headers={"Accept": "application/json", "Referer": BVG},
                     ) as response:
-                        result = await budget.read(response)
+                        try:
+                            result = await budget.read(response)
+                        finally:
+                            _LOG.debug(
+                                "%s HTTP %d in %.0f ms",
+                                "VBB" if base == VBB else "BVG",
+                                response.status,
+                                (monotonic() - started) * 1000,
+                            )
             except (TimeoutError, ClientConnectionError):
                 if budget.until <= monotonic():
                     budget.backoff()

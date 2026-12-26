@@ -22,7 +22,13 @@ from custom_components.berlin_transit.config_flow import (
     BerlinTransitFlow,
     resolve,
 )
-from custom_components.berlin_transit.transit import backup, bvg_time, primary
+from custom_components.berlin_transit.transit import (
+    Station,
+    backup,
+    board,
+    bvg_time,
+    primary,
+)
 
 
 def test_trip() -> None:
@@ -184,3 +190,29 @@ async def test_interval_only() -> None:
             "lines": "",
             "filter": [],
         }
+
+
+@pytest.mark.asyncio
+async def test_filter_before_normalization() -> None:
+    """Excluded lines need neither valid timestamps nor parsed remarks."""
+    client = MagicMock(spec=Client)
+    home: Station = {"id": "900000001", "name": "Test"}
+    client.fetch.return_value = {
+        "departures": [
+            {"line": {"name": "61"}},
+            {
+                "line": {"name": "S3"},
+                "when": "2026-01-01T10:00:00+01:00",
+                "cancelled": True,
+            },
+        ]
+    }
+    result = await board(client, home, lines=["S3"])
+    assert client.fetch.call_args.kwargs["tram"] == "false"
+    assert result["rows"][0]["cancelled"]
+    client.fetch.return_value = {"departures": []}
+    await board(client, home, lines=["S3", "61"])
+    assert client.fetch.call_args.kwargs["tram"] == "true"
+    assert not backup(
+        [{"elements": [{"service": {"name": "61"}}]}], None, ["S3"]
+    )

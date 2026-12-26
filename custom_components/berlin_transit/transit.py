@@ -163,27 +163,34 @@ def messages(records: Iterable[Record]) -> list[str]:
     return list(dict.fromkeys(result, True))[:4]
 
 
-def primary(raw: object, dest: Station | None) -> list[Row]:
+def primary(
+    raw: object, dest: Station | None, lines: Sequence[str] = ()
+) -> list[Row]:
     """Normalize transport.rest departures or multi-leg journeys."""
     data = obj(raw)
+    rows: list[Row] = []
     if not dest:
-        return [
-            Row(
-                line=text(obj(d["line"])["name"]),
-                direction=optional(d.get("direction")),
-                when=text(d.get("when") or d["plannedWhen"]),
-                planned=optional(d.get("plannedWhen")),
-                delay=number(d.get("delay")),
-                platform=optional(
-                    d.get("platform") or d.get("plannedPlatform")
-                ),
-                cancelled=bool(d.get("cancelled")),
-                alerts=messages([d]),
+        for d in items(data["departures"]):
+            if not d.get("line"):
+                continue
+            line = text(obj(d["line"])["name"])
+            if lines and line.upper() not in lines:
+                continue
+            rows.append(
+                Row(
+                    line=line,
+                    direction=optional(d.get("direction")),
+                    when=text(d.get("when") or d["plannedWhen"]),
+                    planned=optional(d.get("plannedWhen")),
+                    delay=number(d.get("delay")),
+                    platform=optional(
+                        d.get("platform") or d.get("plannedPlatform")
+                    ),
+                    cancelled=bool(d.get("cancelled")),
+                    alerts=messages([d]),
+                )
             )
-            for d in items(data["departures"])
-            if d.get("line")
-        ]
-    rows = []
+        return rows
     for journey in items(data["journeys"]):
         legs = items(journey["legs"])
         rides = [leg for leg in legs if leg.get("line")]
@@ -231,7 +238,9 @@ def bvg_time(t: Record) -> tuple[str, str, int | None]:
     return actual.isoformat(), dt.isoformat(), int(delay.total_seconds())
 
 
-def backup(raw: object, dest: Station | None) -> list[Row]:
+def backup(
+    raw: object, dest: Station | None, lines: Sequence[str] = ()
+) -> list[Row]:
     """Normalize the BVG fallback."""
     rows = []
     entries = (
@@ -240,12 +249,16 @@ def backup(raw: object, dest: Station | None) -> list[Row]:
         else [e for day in items(raw) for e in items(day["elements"])]
     )
     for entry in entries:
+        service = obj(entry["service"]) if not dest else {}
+        line = "" if dest else text(service["name"])
+        if not dest and lines and line.upper() not in lines:
+            continue
         summary = obj(entry["summary"]) if dest else entry
         departure = obj(summary["departure"])
         when, planned, delay = bvg_time(departure)
         legs = items(entry.get("legs", []))
         row = Row(
-            line="",
+            line=line,
             platform=None,
             when=when,
             planned=planned,
@@ -281,10 +294,8 @@ def backup(raw: object, dest: Station | None) -> list[Row]:
                 }
             )
         else:
-            service = obj(entry["service"])
             row.update(
                 {
-                    "line": text(service["name"]),
                     "direction": optional(service.get("direction")),
                     "platform": optional(
                         entry.get("track") or departure.get("track")
@@ -314,18 +325,26 @@ async def board(
                             "to": dest["id"],
                             "results": "3",
                             "remarks": "true",
+                            "pretty": "false",
                         },
                     )
                     if dest
                     else await client.fetch(
                         VBB,
                         "stops/" + home["id"] + "/departures",
+                        tram="false"
+                        if lines
+                        and all(
+                            re.fullmatch(r"S[0-9]+", line) for line in lines
+                        )
+                        else "true",
                         duration=60,
                         results=100,
+                        pretty="false",
                         remarks="true",
                     )
                 )
-                rows = primary(raw, dest)
+                selected = primary(raw, dest, lines)
             else:
                 root = "connection-search/v1/"
                 raw = (
@@ -347,12 +366,7 @@ async def board(
                         maxJourneys=60,
                     )
                 )
-                rows = backup(raw, dest)
-            selected = [
-                r
-                for r in rows
-                if dest or not lines or r["line"].upper() in lines
-            ]
+                selected = backup(raw, dest, lines)
             selected.sort(
                 key=lambda r: datetime.fromisoformat(r["when"]).timestamp()
             )
