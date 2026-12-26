@@ -205,23 +205,26 @@ class BerlinTransitFlow(ConfigFlow, domain=DOMAIN):
                     }
                 )
             )
-        schema[vol.Required("advanced", default={})] = section(
-            vol.Schema(
-                {
-                    vol.Required(
-                        "interval", default=self._old.get("interval", 90)
-                    ): sel.NumberSelector(
-                        {
-                            "min": 60,
-                            "max": 900,
-                            "step": 1,
-                            "unit_of_measurement": "s",
-                            "mode": sel.NumberSelectorMode.BOX,
-                        }
-                    )
-                }
-            ),
-            {"collapsed": True},
+        interval = self._old.get("interval", 90)
+        schema[vol.Required("advanced", default={"interval": interval})] = (
+            section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            "interval", default=interval
+                        ): sel.NumberSelector(
+                            {
+                                "min": 60,
+                                "max": 900,
+                                "step": 1,
+                                "unit_of_measurement": "s",
+                                "mode": sel.NumberSelectorMode.BOX,
+                            }
+                        )
+                    }
+                ),
+                {"collapsed": True},
+            )
         )
         return self.async_show_form(
             step_id="filter",

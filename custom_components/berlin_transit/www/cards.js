@@ -357,7 +357,7 @@ export function draw(kind){
 }
 
 // HA pushes installed-version changes. One module fetch for all mounted cards.
-export const release="1.6.0";
+export const release="1.6.1";
 let active=release, renderer=draw, loading=false, retryAfter=0;
 const refreshed="berlin-transit-renderer";
 async function upgrade(version){

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import probatio
 import pytest
 from aiohttp import ClientError, ClientSession
+from homeassistant.helpers.config_validation import custom_serializer
 
 from custom_components.berlin_transit import async_setup_entry
 from custom_components.berlin_transit.client import (
@@ -233,6 +234,11 @@ async def test_interval_only() -> None:
         assert lines["step_id"] == "filter"
         assert lines["data_schema"] is not None
         assert lines["data_schema"]({})["lines"] == ["S1"]
+        fields = probatio.to_field_list(
+            lines["data_schema"], custom_serializer=custom_serializer
+        )
+        assert isinstance(fields, list)
+        assert fields[-1]["default"] == {"interval": entry.data["interval"]}
         save.assert_not_called()
         interval = 180
         await flow.async_step_filter(
