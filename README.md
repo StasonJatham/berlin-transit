@@ -55,15 +55,29 @@ actions:
 mode: single
 ```
 
-Für ein Release die Version im Manifest erhöhen, die folgenden Prüfungen ausführen und einen stabilen GitHub-Release mit derselben Versionsnummer veröffentlichen. Der Marketplace verwendet das getaggte Quellarchiv. Keine separaten Builds erforderlich.
+## Verbindliche Qualitätsprüfung
+
+Alle Branch-Pushes, Pull Requests und Merge-Queue-Commits laufen durch
+`Berlin Transit / verify`. Lokal in einer separaten Python-3.14-Umgebung
+mit Node.js 24 dieselben Checks ausführen:
 
 ```sh
-# Python 3.14 in einer separaten Testumgebung
-pip install -r requirements-dev.txt
-ruff format --check .
-ruff check .
-mypy --strict .
-pycodestyle --ignore='' .
-python -m pytest
-node --check custom_components/berlin_transit/www/cards.js
+python -m pip install -r requirements-dev.txt
+bash scripts/check.sh
 ```
+
+Der Check prüft Ruff-Formatierung, alle konfigurierten Ruff-Regeln,
+mypy im strikten Modus, pycodestyle, pytest, JavaScript- und JSON-Syntax.
+Fehler im Arbeitsbranch korrigieren und erneut pushen.
+
+Die GitHub-Regeln des Ursprungsrepositorys schützen `main` und die
+Erstellung aller Tags. Es zählt der erfolgreiche GitHub-Actions-Check
+für genau den Ziel-Commit. Bestehende Tags dürfen weder verschoben noch
+gelöscht werden. Die Regeln gelten auch für Administratoren.
+
+1. Version in `custom_components/berlin_transit/manifest.json` im Arbeitsbranch erhöhen.
+2. Nach erfolgreicher Prüfung nach `main` übernehmen. Bei einem neuen
+   Merge-Commit dessen eigenen Prüflauf abwarten.
+3. Einen stabilen GitHub-Release mit der Manifestversion als Tag
+   auf dem geprüften Commit veröffentlichen. Der Marketplace verwendet das
+   getaggte Quellarchiv. Keine separaten Builds erforderlich.
