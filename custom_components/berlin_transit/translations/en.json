@@ -53,7 +53,7 @@
       },
       "limited": {
         "title": "Departures from {station}",
-        "description": "Line directory unavailable. Found {count} lines in departures. Some may be missing. Saved lines remain available for the same stop.",
+        "description": "Line directory unavailable. {count} lines from departures or local storage (up to 7 days). Results may be outdated or incomplete. Saved lines remain available for the same stop.",
         "data": {
           "lines": "Lines",
           "retry": "Reload lines"
@@ -133,7 +133,7 @@
       },
       "limited": {
         "title": "Departures from {station}",
-        "description": "Line directory unavailable. Found {count} lines in departures. Some may be missing. Saved lines remain available for the same stop.",
+        "description": "Line directory unavailable. {count} lines from departures or local storage (up to 7 days). Results may be outdated or incomplete. Saved lines remain available for the same stop.",
         "data": {
           "lines": "Lines",
           "retry": "Reload lines"

@@ -4,7 +4,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from http import HTTPStatus
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,8 +23,11 @@ from custom_components.berlin_transit.client import (
     retry_seconds,
 )
 from custom_components.berlin_transit.config_flow import (
+    DAY,
+    MAX_AGE,
     BerlinTransitFlow,
     EditRoute,
+    LineCache,
 )
 from custom_components.berlin_transit.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -146,7 +149,7 @@ async def test_backoff() -> None:
 async def test_interval() -> None:
     """HA rejects intervals outside the offered bounds."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     with (
         patch("custom_components.berlin_transit.config_flow.client_for"),
         patch(
@@ -191,7 +194,7 @@ async def test_lookup_stops() -> None:
     client = MagicMock(spec=Client)
     client.fetch.return_value = []
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     with patch(
         "custom_components.berlin_transit.config_flow.client_for",
         return_value=client,
@@ -207,7 +210,7 @@ async def test_lookup_stops() -> None:
 async def test_interval_only() -> None:
     """Legacy names stay resolved and a missing line feed preserves filters."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     entry = MagicMock()
     entry.data = {
         "home": "A",
@@ -447,7 +450,7 @@ async def test_lines_at_stop() -> None:
 async def test_reject_invalid_change() -> None:
     """Explicitly choose fuzzy stops and never commit invented services."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     client = MagicMock(spec=Client)
     client.fetch.side_effect = [
         [{"type": "stop", "name": "S Test", "id": "900000002"}],
@@ -478,7 +481,7 @@ async def test_reject_invalid_change() -> None:
 async def test_destination_errors() -> None:
     """Detect duplicate identifiers and excessive stops before writing."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     client = MagicMock(spec=Client)
     client.fetch.return_value = [
         {"type": "stop", "name": "S Test", "id": "900000002"}
@@ -540,7 +543,7 @@ async def test_quick_edit() -> None:
     }
     flow = BerlinTransitFlow.async_get_options_flow(entry)
     assert isinstance(flow, EditRoute)
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     flow.handler = "existing"
     flow.hass.config_entries.async_get_known_entry.return_value = entry
     with (
@@ -592,7 +595,7 @@ async def test_late_lines() -> None:
 async def test_retry_without_saving() -> None:
     """No silent commit on outage, preserve the interval during recovery."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     client = MagicMock(spec=Client)
     client.fetch.side_effect = [
         [{"type": "stop", "name": "S Test Bhf (Berlin)", "id": "900000002"}],
@@ -629,7 +632,7 @@ async def test_retry_without_saving() -> None:
 async def test_choice_labels() -> None:
     """Only show station IDs for ambiguous labels."""
     flow = BerlinTransitFlow()
-    flow.hass = MagicMock()
+    flow.hass = MagicMock(data={})
     client = MagicMock(spec=Client)
     client.fetch.return_value = [
         {"type": "stop", "name": name, "id": str(900000001 + i)}
@@ -651,3 +654,49 @@ async def test_choice_labels() -> None:
             "West · 900000002",
             "Ost",
         ]
+
+
+@pytest.fixture(autouse=True)
+def line_store() -> Iterator[AsyncMock]:
+    """Isolate HA storage from all configuration forms."""
+    with patch("custom_components.berlin_transit.config_flow.Store") as cls:
+        store = AsyncMock()
+        store.async_load.return_value = None
+        cls.__getitem__.return_value.return_value = store
+        yield store
+
+
+@pytest.mark.asyncio
+async def test_catalog_cache(line_store: AsyncMock) -> None:
+    """Check restart, quota, isolation, partial responses and hard expiry."""
+    hass = MagicMock()
+    stop: Station = {"id": "900120003", "name": "Test"}
+    other: Station = {"id": "900120004", "name": "Test"}
+    full = ({"S3", "S5"}, True)
+    partial = ({"S5"}, False)
+    with (
+        patch("custom_components.berlin_transit.config_flow.time") as clock,
+        patch("custom_components.berlin_transit.config_flow.client_for"),
+        patch(
+            "custom_components.berlin_transit.config_flow.available_lines",
+            side_effect=[full, partial, partial, partial, ({"S9"}, True)],
+        ) as fetch,
+    ):
+        clock.return_value = 0
+        cache = LineCache(hass)
+        assert await cache.lookup(hass, stop) == full
+        line_store.async_load.return_value = (
+            line_store.async_save.call_args.args[0]
+        )
+        cache = LineCache(hass)
+        clock.return_value = DAY - 1
+        assert await cache.lookup(hass, stop) == full
+        fetch.assert_awaited_once()
+        assert await cache.lookup(hass, other) == partial
+        clock.return_value = DAY
+        assert await cache.lookup(hass, stop) == (full[0], False)
+        clock.return_value = MAX_AGE
+        assert await cache.lookup(hass, stop) == partial
+        line_store.async_save.assert_awaited_once()
+        assert await cache.lookup(hass, stop) == ({"S9"}, True)
+        assert await cache.lookup(hass, stop) == ({"S9"}, True)

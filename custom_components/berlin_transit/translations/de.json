@@ -53,7 +53,7 @@
       },
       "limited": {
         "title": "Abfahrten ab {station}",
-        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten erkannt. Die Liste kann unvollständig sein. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
+        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten oder dem lokalen Speicher (max. 7 Tage). Angaben eventuell veraltet oder unvollständig. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
         "data": {
           "lines": "Linien",
           "retry": "Linien erneut laden"
@@ -133,7 +133,7 @@
       },
       "limited": {
         "title": "Abfahrten ab {station}",
-        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten erkannt. Die Liste kann unvollständig sein. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
+        "description": "Linienverzeichnis nicht verfügbar. {count} Linien aus Abfahrten oder dem lokalen Speicher (max. 7 Tage). Angaben eventuell veraltet oder unvollständig. Gespeicherte Linien bleiben beim gleichen Start verfügbar.",
         "data": {
           "lines": "Linien",
           "retry": "Linien erneut laden"

@@ -1,9 +1,12 @@
 # Copyright 2026 StasonJatham
 """Native route, station choice and departure filter forms."""
 
+import asyncio
+import logging
 from collections import Counter
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, cast
+from time import time
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from homeassistant.config_entries import (
     ConfigEntryBaseFlow,
@@ -11,9 +14,12 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector as sel
+from homeassistant.helpers.storage import Store
+from homeassistant.util.hass_dict import HassKey
 
 from . import DOMAIN, Entry, Settings
 from .client import client_for
@@ -39,6 +45,69 @@ MAX_LENGTH = 120
 MIN_SECONDS = 60
 MAX_SECONDS = 900
 type Input = dict[str, object]
+
+
+DAY = 86400
+MAX_AGE = 7 * DAY
+MAX_STOPS = 64
+_LOG = logging.getLogger(__name__)
+
+
+class Catalog(TypedDict):
+    """Only directory responses qualify for persistent storage."""
+
+    fetched: float
+    lines: list[str]
+
+
+class LineCache:
+    """Share station catalogues across forms without caching live trips."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Serialize rare form lookups so concurrent edits share one fetch."""
+        self.store = Store[dict[str, Catalog]](hass, 1, DOMAIN + ".lines")
+        self.lock = asyncio.Lock()
+        self.entries: dict[str, Catalog] | None = None
+
+    async def lookup(
+        self, hass: HomeAssistant, stop: Station
+    ) -> tuple[set[str], bool]:
+        """Refresh after one day and bound stale use to one week."""
+        async with self.lock:
+            if self.entries is None:
+                try:
+                    self.entries = await self.store.async_load() or {}
+                except (HomeAssistantError, OSError):
+                    _LOG.warning("Cannot read line cache", exc_info=True)
+                    return await available_lines(client_for(hass), stop)
+            sid = stop["id"]
+            cached = self.entries.get(sid)
+            if cached and 0 <= time() - cached["fetched"] < DAY:
+                _LOG.debug("Line directory cache hit for %s", sid)
+                return set(cached["lines"]), True
+            lines, complete = await available_lines(client_for(hass), stop)
+            now = time()
+            if not complete or not lines:
+                if cached and 0 <= now - cached["fetched"] < MAX_AGE:
+                    _LOG.debug("Using stale line directory for %s", sid)
+                    lines = lines.union(cached["lines"])
+                return lines, False
+            self.entries = {
+                k: v
+                for k, v in self.entries.items()
+                if k != sid and 0 <= now - v["fetched"] < MAX_AGE
+            }
+            self.entries[sid] = Catalog(fetched=now, lines=sorted(lines))
+            while len(self.entries) > MAX_STOPS:
+                del self.entries[next(iter(self.entries))]
+            try:
+                await self.store.async_save(self.entries)
+            except (HomeAssistantError, OSError):
+                _LOG.warning("Cannot save line cache", exc_info=True)
+            return lines, True
+
+
+_CACHE = HassKey[LineCache](DOMAIN + ".line_cache")
 
 
 def targets(old: Mapping[str, object]) -> list[str]:
@@ -163,8 +232,10 @@ class RouteForms(ConfigEntryBaseFlow):
 
     async def _load_lines(self) -> None:
         try:
-            found, self._catalog = await available_lines(
-                client_for(self.hass), self._resolved[0]
+            if _CACHE not in self.hass.data:
+                self.hass.data[_CACHE] = LineCache(self.hass)
+            found, self._catalog = await self.hass.data[_CACHE].lookup(
+                self.hass, self._resolved[0]
             )
         except ERRORS:
             self._catalog = False
