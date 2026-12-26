@@ -60,8 +60,11 @@ mode: single
 ## Verbindliche Qualitätsprüfung
 
 Alle Branch-Pushes, Pull Requests und Merge-Queue-Commits laufen durch
-`Berlin Transit / verify`. Lokal in einer separaten Python-3.14-Umgebung
-mit Node.js 24 dieselben Checks ausführen:
+`Berlin Transit / verify`. Beide Prüfungen sind Pflicht. Die erste verwendet
+Python 3.14.10 wie Home Assistant Core 2026.12.3, die zweite den neuesten
+3.14-Patch. Bei Core-Updates die feste Python-Version mit der
+`.python-version` des jeweiligen Core-Tags abgleichen. Lokal pro
+Python-Version in separater Umgebung mit Node.js 24 testen:
 
 ```sh
 python -m pip install -r requirements-dev.txt
